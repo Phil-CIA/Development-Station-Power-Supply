@@ -123,6 +123,33 @@ reconciled binaries have not been uploaded or bench-tested. The proposed
 ILIM parser rewrite was deferred by user decision and is not included.
 Hardware work remains blocked pending an approved isolated procedure.
 
+## Issue #101 scope closeout disposition (2026-10-09)
+
+Flash-headroom closeout for this PR scope accepts:
+
+- compact/full-bench F103 flash budgets and CI enforcement,
+- single-owner USART1 console consolidation,
+- compact/full-bench command-surface behavior,
+- bounded bench evidence captured under the recorded setup and limits.
+
+The following remain explicitly deferred validation (not pass claims and not
+waived requirements):
+
+- direct USART3 `GET STATE` / `GET CFGREC` and malformed-host-command STM32
+  `ERR:` checks through the current CrowPanel USB CLI path,
+- induced fault IRQ/EVT and induced recovery checks,
+- full cold-boot persistence/recovery matrix,
+- runtime heap/stack/timing evidence,
+- startup-transient validation beyond steady-state PA0/PA1/PA2 LOW readings.
+
+Evidence provenance is preserved:
+
+- Step 7/7b bench observations are tied to source commit `6ff3562`.
+- Step 7c reset-verified transcript is follow-on evidence in a separate session
+  and does not relabel the earlier NOT CAPTURED startup-capture windows.
+- D9/D15 remains a user-reported AW9523 P1.0 indicator mapping only (pending
+  schematic verification), not measured rail-enable evidence.
+
 ## STM32 flash budget checks (Issue #101 Step 6)
 
 Approved flash limits for CI size gates:

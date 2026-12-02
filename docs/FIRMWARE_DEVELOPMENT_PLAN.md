@@ -171,6 +171,21 @@ Issue #101 Step 7c clarification (2026-10-09):
 - D9/D15 remains a user-reported indicator mapping only, not measured
    rail-enable state evidence.
 
+Issue #101 scope closeout disposition (2026-10-09):
+
+- Closeout for flash-headroom scope accepts: compact/full-bench flash budget enforcement,
+   single-owner USART1 console consolidation, compact/full-bench command behavior,
+   and bounded bench evidence captured under the recorded setup.
+- Remaining checks are explicitly deferred validation for follow-on work, not
+   passes and not waived system requirements: direct USART3 `GET STATE`/`GET CFGREC`
+   and malformed-host-command STM32 `ERR:` checks via current CrowPanel CLI path,
+   induced fault IRQ/EVT and induced recovery checks, full cold-boot
+   persistence/recovery matrix, runtime heap/stack/timing evidence, and
+   startup-transient validation beyond steady-state PA0/PA1/PA2 LOW evidence.
+- Keep evidence streams separate: Step 7/7b bench observations are tied to source
+   commit `6ff3562`; Step 7c reset-verified transcript is follow-on evidence and
+   does not relabel earlier NOT CAPTURED startup-capture windows.
+
 ## Six bucket scoping PRs (documentation-first, bench execution prep)
 
 These PRs are scoping/control PRs only. Do not mix in firmware behavior

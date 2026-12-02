@@ -4,8 +4,8 @@ Issue: https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/101
 Branch: phil-cia-stm32-flash-headroom
 Primary owner: Bucket 6 - bring-up diagnostics and recovery paths.
 Dependencies: Bucket 4 UDI, Bucket 5 persistence/calibration, Bucket 3 faults.
-Status: Steps 1-3 and 6 complete and reviewed; Steps 4/5 skipped. Independent review findings are addressed; Step 7 remains partial with open criteria.
-Next authorized handoff: verify prior F103 uploads and prepare a single approved full-bench startup capture using issue-101-agent-plan.txt. No automatic repeat uploads or resets.
+Status: Flash-headroom scope closeout prepared. Steps 1-3 and 6 are accepted; Steps 4/5 were skipped by user decision; bounded Step 7 evidence is recorded with explicit deferred validation items.
+Next authorized handoff: coordinator review of this documentation-only closeout and matching PR body text. No additional bench or hardware actions are authorized in this handoff.
 
 ## How we work
 
@@ -326,7 +326,11 @@ Blue Pill on ST-Link, CrowPanel COM12, and CH340 USART1 COM7.
 	- Specific profile upload/boot approval must cover automatic FLASH_TEST_ADDR writes, possible config recovery saves, and restoration of the legacy D9 control setting; that label alone does not establish a rail-enable action.
 	- No direct USART3 adapter is confirmed; blocked UDI checks must not be rerouted through COM7 or counted from CrowPanel-local errors.
 	- No new bench results are claimed. Firmware/parser changes and PR merge/closure remain unauthorized.
-PR #103: remains draft pending disposition of the remaining open acceptance criteria.
+Scope closeout disposition (2026-10-09):
+	- Accepted for this PR scope: flash budgets, single-owner USART1 console consolidation, compact/full-bench command behavior, and bounded bench evidence with preserved run provenance.
+	- Explicitly deferred validation (not passed, not waived): direct USART3 `GET STATE`/`GET CFGREC` and malformed-host-command STM32 `ERR:` checks through the current CrowPanel CLI route; induced fault IRQ/EVT and induced recovery checks; full cold-boot persistence/recovery matrix; runtime heap/stack/timing evidence; startup-transient proof beyond steady-state PA0/PA1/PA2 LOW measurements.
+	- Evidence boundary remains strict: Step 7/7b observations are tied to source commit `6ff3562`; later Step 7c reset-verified transcript is follow-on evidence in a separate session and does not relabel earlier NOT CAPTURED windows.
+PR #103: remains draft pending coordinator review of closeout wording and deferred-validation disposition.
 
 Hardware clarification (2026-10-09): user believes legacy D9 is now D15,
 an indicator LED on AW9523 P1_0 (reported package pin 1), provided only to
