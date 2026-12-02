@@ -44,14 +44,14 @@ jobs:
           - name: stm32-bluepill-bringup (f405rg)
             working-directory: stm32-bluepill-bringup
             env: f405rg
-            # Build-only target; Rev-D hardware is not available for validation.
+            # Build-only check; isolated test images do not validate this application.
             allow-failure: false
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.x"
+          python-version: "3.12"
 
       - name: Cache PlatformIO
         uses: actions/cache@v4
