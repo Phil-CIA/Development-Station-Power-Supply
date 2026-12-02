@@ -119,6 +119,8 @@ static const uint8_t STATUS_CH2_ENABLED_MASK = 0x40;
 static const uint8_t STATUS_CH1_CV_MASK = 0x20;
 static const uint8_t STATUS_CH2_CV_MASK = 0x10;
 static const uint8_t STATUS_THERMAL_WARN_MASK = 0x08;
+static const uint8_t STATUS_CH1_OUTPUT_KNOWN_MASK = 0x04;
+static const uint8_t STATUS_CH2_OUTPUT_KNOWN_MASK = 0x02;
 static const uint8_t PROT_CH1_OVP_MASK = 0x80;
 static const uint8_t PROT_CH1_OCP_MASK = 0x40;
 static const uint8_t PROT_CH2_OVP_MASK = 0x20;
@@ -134,7 +136,10 @@ static uint8_t frame_seq = 0;
 static bool flash_test_passed = false;
 static uint32_t flash_test_runs = 0;
 static uint16_t g_sr_state = 0x0000;
-static bool g_output_enabled = false;
+static bool g_ch1_output_enabled = false;
+static bool g_ch2_output_enabled = false;
+static bool g_ch1_output_known = false;
+static bool g_ch2_output_known = false;
 static uint16_t g_current_limit_ch1_mA = 2500;
 static uint16_t g_current_limit_ch2_mA = 1500;
 static char g_udi_line_buf[UDI_MAX_LINE + 1] = {};
@@ -248,11 +253,13 @@ void pollUdiCommands();
 void setRangePairEnabled(uint8_t bit, const char* label, bool enabled);
 void setQ3OnlyEnabled(bool enabled);
 void setQ9OnlyEnabled(bool enabled);
-void setAwP0GatePathEnabled(uint8_t mask, uint8_t pin, const char* label, bool enabled);
+bool setAwP0GatePathEnabled(uint8_t mask, uint8_t pin, const char* label, bool enabled);
 void setQ1PathEnabled(bool enabled);
-void setQ2PathEnabled(bool enabled);
+bool setQ2PathEnabled(bool enabled);
 void setQ4PathEnabled(bool enabled);
-void setQ5PathEnabled(bool enabled);
+bool setQ5PathEnabled(bool enabled);
+bool setChannelOutputEnabled(uint8_t channel, bool enabled);
+bool stopAllOutputs();
 void runQ9ElectricalDiagnostic();
 void printRangePairStates();
 void runRangePairSequence();
@@ -450,7 +457,7 @@ void printCommandHelp() {
 #if STM32_ENABLE_BRINGUP_BENCH_COMMANDS
   logConsole("cmd bench: FTEST AHTNOW AHTRESET SRTEST D9FLASH HBON HBOFF Q1/2/3/4/5/9ON/OFF Q39ON/OFF Q612ON/OFF QSTATE QSEQ INAPROBE INANOW INARAILS INADIAG AWPROBE AWMODE AWHB AWP10ON AWP10OFF Q9DIAG");
 #endif
-  logConsole("udi: CMD:OUTPUT ON|OFF ; CMD:GET OUTPUT|STATE|CFGREC|ILIM CH1|CH2 ; CMD:ILIM CH1|CH2 <mA>");
+  logConsole("udi: CMD:OUTPUT CH1|CH2 ON|OFF ; CMD:STOP ALL ; CMD:GET OUTPUT|STATE|CFGREC|ILIM CH1|CH2");
 }
 
 bool isBenchOnlyCommandName(const String& cmd) {
@@ -1044,28 +1051,49 @@ void handleUdiCommandLine(const String& line_in) {
     return;
   }
 
-  if (cmd == "OUTPUT ON") {
-    g_output_enabled = true;
-    setD9PathEnabled(true);
-    g_config.d9_path_enabled = 1;
-    savePersistentConfig(false);
-    sendUdiAck("OUTPUT ON");
-    sendUdiEvt("OUTPUT ON");
+  if (cmd == "OUTPUT CH1 ON" || cmd == "OUTPUT CH1 OFF") {
+    const bool enabled = cmd.endsWith("ON");
+    if (!setChannelOutputEnabled(0, enabled)) {
+      sendUdiErr("OUTPUT CH1 control path unavailable");
+      return;
+    }
+    sendUdiAck(enabled ? "OUTPUT CH1 ON" : "OUTPUT CH1 OFF");
+    sendUdiEvt(enabled ? "OUTPUT CH1 ON" : "OUTPUT CH1 OFF");
     return;
   }
 
-  if (cmd == "OUTPUT OFF") {
-    g_output_enabled = false;
-    setD9PathEnabled(false);
-    g_config.d9_path_enabled = 0;
-    savePersistentConfig(false);
-    sendUdiAck("OUTPUT OFF");
-    sendUdiEvt("OUTPUT OFF");
+  if (cmd == "OUTPUT CH2 ON" || cmd == "OUTPUT CH2 OFF") {
+    const bool enabled = cmd.endsWith("ON");
+    if (!setChannelOutputEnabled(1, enabled)) {
+      sendUdiErr("OUTPUT CH2 control path unavailable");
+      return;
+    }
+    sendUdiAck(enabled ? "OUTPUT CH2 ON" : "OUTPUT CH2 OFF");
+    sendUdiEvt(enabled ? "OUTPUT CH2 ON" : "OUTPUT CH2 OFF");
+    return;
+  }
+
+  if (cmd == "STOP ALL" || cmd == "OUTPUT OFF") {
+    if (!stopAllOutputs()) {
+      sendUdiErr("STOP ALL incomplete; check output state");
+      return;
+    }
+    sendUdiAck(cmd == "STOP ALL" ? "STOP ALL" : "OUTPUT OFF");
+    sendUdiEvt("OUTPUT CH1=OFF CH2=OFF");
+    return;
+  }
+
+  if (cmd == "OUTPUT ON") {
+    sendUdiErr("OUTPUT ON unsupported; enable channels individually");
     return;
   }
 
   if (cmd == "GET OUTPUT") {
-    sendUdiAck(g_output_enabled ? "OUTPUT ON" : "OUTPUT OFF");
+    char ack_msg[48];
+    const char* ch1 = !g_ch1_output_known ? "UNKNOWN" : (g_ch1_output_enabled ? "ON" : "OFF");
+    const char* ch2 = !g_ch2_output_known ? "UNKNOWN" : (g_ch2_output_enabled ? "ON" : "OFF");
+    snprintf(ack_msg, sizeof(ack_msg), "OUTPUT CH1=%s CH2=%s", ch1, ch2);
+    sendUdiAck(ack_msg);
     return;
   }
 
@@ -1077,8 +1105,9 @@ void handleUdiCommandLine(const String& line_in) {
     }
     snprintf(ack_msg,
              sizeof(ack_msg),
-             "STATE O=%s D9=%s CH2=%s F=%s",
-             g_output_enabled ? "ON" : "OFF",
+             "STATE CH1=%s CH2=%s D9=%s CH2PATH=%s F=%s",
+             !g_ch1_output_known ? "UNKNOWN" : (g_ch1_output_enabled ? "ON" : "OFF"),
+             !g_ch2_output_known ? "UNKNOWN" : (g_ch2_output_enabled ? "ON" : "OFF"),
              (g_config.d9_path_enabled != 0) ? "ON" : "OFF",
              is3v3PathEnabled() ? "ON" : "OFF",
              fault_state);
@@ -1255,7 +1284,6 @@ void handleCommand(const String& cmd_in) {
 #endif
 
   if (cmd == "D9ON") {
-    g_output_enabled = true;
     setD9PathEnabled(true);
     g_config.d9_path_enabled = 1;
     savePersistentConfig(false);
@@ -1263,7 +1291,6 @@ void handleCommand(const String& cmd_in) {
   }
 
   if (cmd == "D9OFF") {
-    g_output_enabled = false;
     setD9PathEnabled(false);
     g_config.d9_path_enabled = 0;
     savePersistentConfig(false);
@@ -1874,21 +1901,25 @@ void setQ9OnlyEnabled(bool enabled) {
   setRangePairEnabled(SR_BIT_3V3_HI, "Q3/Q9", enabled);
 }
 
-void setAwP0GatePathEnabled(uint8_t mask, uint8_t pin, const char* label, bool enabled) {
+bool setAwP0GatePathEnabled(uint8_t mask, uint8_t pin, const char* label, bool enabled) {
   if (!i2cPing(AW95XX_ADDR_ACTIVE)) {
     logConsole("range: aw95xx unavailable for direct gate-path control");
-    return;
+    return false;
   }
 
   if (!aw95xxSetP0MaskOutputMode(mask)) {
     logConsole("aw95xx: failed to set P0 output mode for direct gate-path control");
-    return;
+    return false;
   }
 
   uint8_t p0_out_after = 0;
   if (!aw95xxWriteP0Mask(mask, enabled, p0_out_after)) {
     logConsole("aw95xx: failed to write P0 output for direct gate-path control");
-    return;
+    return false;
+  }
+  if (((p0_out_after & mask) != 0u) != enabled) {
+    logConsole("aw95xx: P0 output readback did not match requested gate-path state");
+    return false;
   }
 
   char msg[136];
@@ -1901,22 +1932,45 @@ void setAwP0GatePathEnabled(uint8_t mask, uint8_t pin, const char* label, bool e
            static_cast<unsigned>(p0_out_after));
   logConsole(msg);
   logAwP0MaskElectricalState(label, mask, enabled);
+  return true;
 }
 
 void setQ1PathEnabled(bool enabled) {
   setAwP0GatePathEnabled(AW95XX_P02_MASK, AW95XX_PIN_P0_2, "Q1/Q7", enabled);
 }
 
-void setQ2PathEnabled(bool enabled) {
-  setAwP0GatePathEnabled(AW95XX_P01_MASK, AW95XX_PIN_P0_1, "Q2/Q8", enabled);
+bool setQ2PathEnabled(bool enabled) {
+  return setAwP0GatePathEnabled(AW95XX_P01_MASK, AW95XX_PIN_P0_1, "Q2/Q8", enabled);
 }
 
 void setQ4PathEnabled(bool enabled) {
   setAwP0GatePathEnabled(AW95XX_P04_MASK, AW95XX_PIN_P0_4, "Q4/Q10", enabled);
 }
 
-void setQ5PathEnabled(bool enabled) {
-  setAwP0GatePathEnabled(AW95XX_P03_MASK, AW95XX_PIN_P0_3, "Q5/Q11", enabled);
+bool setQ5PathEnabled(bool enabled) {
+  return setAwP0GatePathEnabled(AW95XX_P03_MASK, AW95XX_PIN_P0_3, "Q5/Q11", enabled);
+}
+
+bool setChannelOutputEnabled(uint8_t channel, bool enabled) {
+  if (channel == 0u) {
+    const bool ok = setQ2PathEnabled(enabled);
+    g_ch1_output_known = ok;
+    if (ok) g_ch1_output_enabled = enabled;
+    return ok;
+  }
+  if (channel == 1u) {
+    const bool ok = setQ5PathEnabled(enabled);
+    g_ch2_output_known = ok;
+    if (ok) g_ch2_output_enabled = enabled;
+    return ok;
+  }
+  return false;
+}
+
+bool stopAllOutputs() {
+  const bool ch1_ok = setChannelOutputEnabled(0u, false);
+  const bool ch2_ok = setChannelOutputEnabled(1u, false);
+  return ch1_ok && ch2_ok;
 }
 
 void runQ9ElectricalDiagnostic() {
@@ -2726,7 +2780,13 @@ void setup() {
   flash_test_runs = 1;
   initPersistentConfigAtBoot();
   setD9PathEnabled(g_config.d9_path_enabled != 0);
-  g_output_enabled = (g_config.d9_path_enabled != 0);
+  g_ch1_output_enabled = false;
+  g_ch2_output_enabled = false;
+  g_ch1_output_known = setQ2PathEnabled(false);
+  g_ch2_output_known = setQ5PathEnabled(false);
+  if (!g_ch1_output_known || !g_ch2_output_known) {
+    logConsole("output: one or more channel paths could not be confirmed OFF");
+  }
   printPersistentConfig();
 
   Aht20Sample boot_sample;
@@ -2827,8 +2887,8 @@ void loop() {
     const uint8_t temp_C = g_aht20.valid
         ? static_cast<uint8_t>(constrain(static_cast<int>(g_aht20.temp_C + 0.5f), 0, 125))
         : 31;
-    const bool ch1_enabled = g_output_enabled && ok_5v && (v5_mV >= CH1_ENABLED_MIN_MV);
-    const bool ch2_enabled = g_output_enabled && ok_3v3 && is3v3PathEnabled() && (v3v3_mV >= CH2_ENABLED_MIN_MV);
+    const bool ch1_enabled = g_ch1_output_known && g_ch1_output_enabled;
+    const bool ch2_enabled = g_ch2_output_known && g_ch2_output_enabled;
     const bool ch1_cc = static_cast<uint16_t>(abs(i5_mA)) >= g_current_limit_ch1_mA;
     const bool ch2_cc = static_cast<uint16_t>(abs(i3v3_mA)) >= g_current_limit_ch2_mA;
     const bool thermal_warn = temp_C >= THERMAL_WARN_THRESHOLD_C;
@@ -2841,6 +2901,8 @@ void loop() {
     uint8_t status = 0x00;
     status |= ch1_enabled ? STATUS_CH1_ENABLED_MASK : 0x00u;
     status |= ch2_enabled ? STATUS_CH2_ENABLED_MASK : 0x00u;
+    status |= g_ch1_output_known ? STATUS_CH1_OUTPUT_KNOWN_MASK : 0x00u;
+    status |= g_ch2_output_known ? STATUS_CH2_OUTPUT_KNOWN_MASK : 0x00u;
     status |= (!ch1_cc) ? STATUS_CH1_CV_MASK : 0x00u;
     status |= (!ch2_cc) ? STATUS_CH2_CV_MASK : 0x00u;
     status |= thermal_warn ? STATUS_THERMAL_WARN_MASK : 0x00u;
