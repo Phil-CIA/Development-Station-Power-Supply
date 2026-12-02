@@ -44,7 +44,7 @@ jobs:
           - name: stm32-bluepill-bringup (f405rg)
             working-directory: stm32-bluepill-bringup
             env: f405rg
-            # Build-only target; Rev-D hardware is not available for validation.
+            # Build-only check; assembled Rev-D hardware remains unvalidated.
             allow-failure: false
     steps:
       - uses: actions/checkout@v4

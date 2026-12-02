@@ -5,7 +5,14 @@ work going forward, replacing "figure it out from old handoff docs" with a
 single tracked list. Follow `docs/SYSTEM_DEVELOPMENT_WORKFLOW.md` for how to
 branch, PR, and merge each item below.
 
-## Immediate execution priority (2026-10-24)
+## Immediate execution priority (2026-12-02)
+
+The user reports that the Rev-D F405/SuperMini HAT is assembled and unpowered.
+Start with a read-only review of board/source identity and pre-power readiness.
+The `My_Edits` schematic, project, and PCB are preserved in main by #130;
+confirm that snapshot matches the physical assembly before applying its pin
+contract. Do not interpret assembly or a successful build as safe-to-power,
+firmware-compatible, or bench-validated evidence.
 
 The user has selected the Rev-D STM32F405 transition as the next firmware
 activity. Do not block that work on bench-validating the compact F103 image or
@@ -25,7 +32,7 @@ hardware. Track the implementation and validation gates under issue #126.
 ### Issue #126 F405 transition checklist (source/build now vs board-required)
 
 Use this checklist to separate what is provable today from what must wait for
-physical Rev-D hardware.
+physical Rev-D bench execution.
 
 **Can be checked now (source/build review only):**
 
@@ -43,7 +50,7 @@ physical Rev-D hardware.
 - [ ] Keep `.net`, `ERC.rpt`, and `DRC.rpt` out of pass/fail evidence when they
   predate the preserved source set.
 
-**Must wait for hardware-in-hand (bench execution required):**
+**Requires reviewed physical bench execution (not yet performed):**
 
 - [ ] Verify actual PCB routing continuity for the chosen UART4 loader path
   (`PC10 -> C3 GPIO0`, `PC11 <- C3 GPIO1`) and polarity/direction at pads.
@@ -57,7 +64,8 @@ physical Rev-D hardware.
   errors against the board revision before claiming readiness.
 
 Do not claim bench readiness, electrical validation, or fabrication readiness
-until the board is present and these hardware-gated checks are executed.
+from assembly alone. Keep the source/build and physical validation gates
+explicit; no power-up or firmware upload is authorized by this checklist.
 
 This was built by reading the actual firmware source in all four targets
 (not just the design docs), so the status column reflects what the code
@@ -89,8 +97,8 @@ This closes the gap between "tickets closed" and "current hardware proven."
 | Target | Path | MCU | Role |
 |---|---|---|---|
 | HAT reference implementation (legacy) | `src/rev1/main.cpp` (`env:esp32dev`) | ESP32 (generic dev board) | Mature prototype of measurement/control logic. Wrong MCU for the current board — being superseded by STM32 — but it's the most complete implementation of several features and is the porting source for them. |
-| HAT controller-of-record | `stm32-bluepill-bringup/` | STM32F103C8T6 "Blue Pill" | The actual bench controller going forward per `platformio.ini`. Currently the least complete and doesn't build (issue #3). |
-| Rev-D F405 firmware target | `stm32-bluepill-bringup/` (`env:f405rg`) | STM32F405RGT6 | Build-only migration target using the frozen Rev-D pin contract; not bench-tested and not hardware-ready. |
+| Legacy HAT bench reference | `stm32-bluepill-bringup/` (`env:bluepill_f103c8`, `env:bluepill_f103c8_bench`) | STM32F103C8T6 "Blue Pill" | Compact and full-bench profiles are build-verified references; F103 optimization is not the next milestone. |
+| Rev-D F405 firmware target | `stm32-bluepill-bringup/` (`env:f405rg`) | STM32F405RGT6 | Build-verified migration target; reconcile against the assembled Rev-D board before physical validation. Not bench-tested or hardware-qualified. |
 | Front-panel display, primary path | `crowpanel-43-bringup/` | ESP32-S3 (CrowPanel Advance 4.3") | Active development target for the display. Furthest along of the display paths. |
 | Front-panel display, secondary path | `src/rev1/display_main.cpp` (`env:display_board`) | ESP32-C6 (custom board) | Paused. Still at raw hardware bring-up (byte-swap/DC-invert diagnostics), predates the UDI UART standard. |
 

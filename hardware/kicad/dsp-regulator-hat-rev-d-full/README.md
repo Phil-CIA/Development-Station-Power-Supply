@@ -1,6 +1,20 @@
 # DSP Regulator HAT Rev-D Full - Selected-source integration
 
-**Status: partial integration, not a complete full-HAT schematic.** The
+## Current source selection
+
+The user-maintained `DSP-Regulator-HAT-Rev_D_My_Edits.kicad_sch`,
+`.kicad_pro`, and `.kicad_pcb` were preserved by
+[#130](https://github.com/Phil-CIA/Development-Station-Power-Supply/pull/130).
+Use that source set for the Rev-D review, not the older hierarchical starter
+described below. Confirm it matches the physical board: the user reports an
+assembled, unpowered F405/SuperMini HAT as of 2026-12-02. Preservation and
+assembly do not establish electrical, firmware, or bench qualification;
+remaining gates are tracked by #126. Do not automatically edit the user's
+schematic or PCB.
+
+## Historical partial integration starter
+
+**Starter status: partial integration, not a complete full-HAT schematic.** The
 editable HAT sheet was rebuilt on 2026-10-10 from the user's explicitly
 selected Rev-C schematic. The design is not a fabrication release or a
 bench-validated hardware identity; there is no PCB or PCB DRC result.
