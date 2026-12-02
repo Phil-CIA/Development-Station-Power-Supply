@@ -7,7 +7,7 @@
   (title_block
     (title "DSP Regulator HAT Rev-D Full - Initial Integration")
     (rev "D / first pass")
-    (comment 1 "Partial HAT reuse integration; bare C3 and missing source blocks pending; NOT RELEASED")
+    (comment 1 "Partial HAT reuse integration; XIAO ESP32C3 added; other source blocks pending; NOT RELEASED")
   )
   (lib_symbols)
   (sheet

@@ -7,10 +7,9 @@ static constexpr uint8_t PIN_DEBUG_RX = PB7;
 static constexpr uint8_t PIN_DEBUG_TX = PB6;
 static constexpr uint8_t PIN_UDI_RX = PB11;
 static constexpr uint8_t PIN_UDI_TX = PB10;
+// F405 UART4_RX <- XIAO D6/GPIO21/U0TXD; UART4_TX -> XIAO D7/GPIO20/U0RXD.
 static constexpr uint8_t PIN_C3_UART_RX = PC11;
 static constexpr uint8_t PIN_C3_UART_TX = PC10;
-static constexpr uint8_t PIN_C3_EN_N = PC0;
-static constexpr uint8_t PIN_C3_BOOT_N = PC1;
 static constexpr uint8_t PIN_USB_VBUS_SENSE = PA9;
 static constexpr uint8_t PIN_USB_DM = PA11;
 static constexpr uint8_t PIN_USB_DP = PA12;

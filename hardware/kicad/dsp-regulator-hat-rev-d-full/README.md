@@ -14,10 +14,17 @@ bench-validated hardware identity; there is no PCB or PCB DRC result.
 - `build_kicad/` - gitignored KiCad reports and exports
 
 Open the `.kicad_pro` in KiCad 10.0.5. The root, MCU and HAT pages are
-hierarchical pages 1, 2 and 3. The existing root schematic and MCU sheet were
-left byte-identical. The reviewed support-only project in
+hierarchical pages 1, 2 and 3. The root schematic remains unchanged. The local MCU sheet now includes the
+approved XIAO ESP32C3 interface; the reviewed support-only project in
 `../dsp-regulator-hat-rev-d/` and the Rev-C projects remain separate and
 unchanged.
+
+`DSP-Regulator-HAT-Rev_D_My_Edits.kicad_sch` is a separate alternative copy
+of the HAT sheet. It now includes the same XIAO J4 power/UART interface, but
+is not referenced by the root schematic. Do not combine it with the current
+MCU sheet as-is: both sheets contain a J4 XIAO instance. If adopting this
+copy in the project hierarchy, remove or relocate the existing MCU-sheet J4
+first; its global UART labels are intended to meet the F405 endpoints there.
 
 ## Selected HAT source
 
@@ -41,10 +48,11 @@ superseded and are not current validation evidence.
 
 The rebuilt HAT retains 55 of the selected source's 57 components. The old
 Blue Pill U11 and ESP32-C3 development board U2, their no-connects, and
-controller-only dangling labels/stubs were removed. No bare C3 module was
-added. HAT references R1, R2 and R3 were renamed to R20, R21 and R22 because
-the original references collide with the unchanged MCU sheet; their source
-values and footprints are unchanged.
+controller-only dangling labels/stubs were removed. The active MCU sheet now
+represents the selected Seeed XIAO ESP32C3 development board (SKU 113991054)
+on its 14-pad header footprint. HAT references R1, R2 and R3 were renamed to
+R20, R21 and R22 because the original references collide with the MCU sheet;
+their source values and footprints are unchanged.
 
 Existing F405 global labels were inspected before mapping. The supported
 source paths are:
@@ -74,6 +82,18 @@ Source R64 remains 100 kΩ. No fan polarity, supply, connector, resistor value
 or population change was made to match the repository copy or frozen pin
 target. The fan remains unbench-tested.
 
+The XIAO interface is mapped as follows: J4.14 VBUS/5V to `+5V_Boot`, J4.13
+GND to GND, J4.12 3V3_OUT intentionally unconnected, J4.7 D6/GPIO21/U0TXD
+to `C3_UART_TX` (F405 PC11/UART4 RX), and J4.8 D7/GPIO20/U0RXD to
+`C3_UART_RX` (F405 PC10/UART4 TX). J4.1-6 and J4.9-12 are explicitly
+unconnected. The XIAO's USB-C port and onboard reset/boot buttons remain
+board-local; the schematic adds no F405-controlled reset or boot nets.
+
+The project-local `Seeed_XIAO:XIAO-ESP32-C3-DIP` footprint is adapted from
+Seeed Studio's [OPL_Kicad_Library](https://github.com/Seeed-Studio/OPL_Kicad_Library/tree/master/Seeed%20Studio%20XIAO%20Series%20Library),
+licensed CC-BY-SA-4.0. The upstream pad numbering and footprint geometry are
+retained; external 3D-model references were removed.
+
 ## Explicitly absent / unresolved
 
 - The selected source has no ISET signal destinations at J12; its J12 pins
@@ -83,10 +103,11 @@ target. The fan remains unbench-tested.
 - The selected source has no shift register or AW9523. PA4/PC4/PC13 and the
   corresponding functions remain unintegrated; no endpoints were imported
   from the repository-only schematic or inferred from PCB content.
-- MCU J4 remains a logical C3 interface on the support sheet, not a bare
-  ESP32-C3-MINI-1U module implementation. The selected-source HAT UART labels
-  are not connected to J4. C3 module power/straps/recovery/RF remain later
-  work.
+- The separate support-only project remains the pre-XIAO logical C3 interface
+  and is unchanged. In this full-HAT project, J4 represents the selected XIAO
+  board and is connected to UART4 and `+5V_Boot`; no PCB layout, Wi-Fi/OTA
+  firmware, power-budget qualification, or physical-clearance review has
+  been completed.
 - The fan's source 100 kΩ R64 does not meet the frozen 10 kΩ fan-gate target;
   it was not changed. The pin-contract and safe-state review is still open.
 - Remaining isolated legacy connector labels and missing custom library

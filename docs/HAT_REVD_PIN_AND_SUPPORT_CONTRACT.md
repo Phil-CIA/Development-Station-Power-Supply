@@ -1,13 +1,12 @@
 # HAT Rev-D F405 Pin and Minimum-Support Contract
 
 **Status:** F405RG pin allocation and minimum-support values are frozen for
-schematic implementation. Session 4 captured a separate MCU support-sheet
-project; KiCad ERC reports 0 errors and 0 warnings, and the exported netlist
-passed a pin-by-pin contract review. The sheet is not routed or fabrication
-ready and does not change the Rev-C pin contract. Session 3 confirmed the
-PC0/PC1 C3 control assignments for the bare ESP32-C3-MINI-1U external-antenna
-module; exact ordering code, antenna, and electrical implementation still
-require schematic/layout verification.
+schematic implementation. Session 4 captured a separate, pre-XIAO MCU
+support-sheet project; its ERC/netlist review remains historical evidence.
+The active full-HAT project now represents the Seeed XIAO ESP32C3 development
+board (SKU 113991054) on its header footprint. Rev-C files and the separate
+support-only project remain unchanged. PC0/PC1 are not XIAO reset/boot controls
+and are explicitly unconnected in the active full-HAT sheet.
 
 An independent editable **partial integration**, not a complete full-HAT
 schematic, lives in `hardware/kicad/dsp-regulator-hat-rev-d-full/`. Its HAT
@@ -17,14 +16,21 @@ PR112 repo-source pass is superseded. Current full-project evidence is
 0/0 result above is not a full-HAT ERC claim. The HAT sheet, controller
 support, source boundary and latest checks are recorded below.
 
-Selected architecture: bare STM32F405RG LQFP64 plus a separate ESP32-C3
-Wi-Fi coprocessor. See [controller decision](HAT_CONTROLLER_EVALUATION.md).
+Selected architecture: bare STM32F405RG LQFP64 plus a separate Seeed XIAO
+ESP32C3 development board as Wi-Fi coprocessor. See
+[controller decision](HAT_CONTROLLER_EVALUATION.md).
 
 ## Confirmed interface decisions
 
 - The HAT is supply-powered. Native USB provides PC data and VBUS detection
   only; USB VBUS must not power or backfeed the HAT.
-- The STM32-C3 link uses a dedicated UART, separate from UDI and CH340 debug.
+- The STM32-XIAO link uses UART4, separate from UDI and CH340 debug.
+- XIAO pad 14 is powered from the selected HAT source's `+5V_Boot` rail;
+  pad 13 is GND and pad 12 (3V3_OUT) is intentionally not used.
+- UART4 connects F405 PC10/TX to XIAO D7/GPIO20/U0RXD, and XIAO
+  D6/GPIO21/U0TXD to F405 PC11/RX.
+- Use the XIAO's onboard USB-C port and reset/boot buttons; do not add
+  STM32-managed reset/boot controls.
 - Keep SWD programming/recovery independent of USB and Wi-Fi firmware.
 - Continue compatible Rev-C work separately; do not replace its design files.
 
@@ -54,10 +60,10 @@ any Rev-D net is routed.
 | I2C clock | PB8 | 61 | I2C1 SCL, AF4 | Open-drain bus idle HIGH; 4.7 kΩ pull-up to 3.3 V, sized again for final bus capacitance. | DS-PIN; DS-AF (AF4) |
 | I2C data | PB9 | 62 | I2C1 SDA, AF4 | Open-drain bus idle HIGH; 4.7 kΩ pull-up to 3.3 V, sized again for final bus capacitance. | DS-PIN; DS-AF (AF4) |
 | Fan control | PB5 | 57 | GPIO / TIM3_CH2, AF2 | High-Z during reset; 10 kΩ pull-down at the MOSFET gate holds fan OFF. No tach input is allocated. | DS-PIN; DS-AF (AF2) |
-| C3 link TX | PC10 | 51 | UART4 TX, AF8 | UART idle HIGH; 10 kΩ pull-up to the shared C3/F405 3.3 V domain. C3 GPIO0 is the application UART RX; no RTS/CTS. | DS-PIN; DS-AF (AF8) |
-| C3 link RX | PC11 | 52 | UART4 RX, AF8 | Input idle HIGH; 10 kΩ pull-up to the shared C3/F405 3.3 V domain. C3 GPIO1 is the application UART TX; no RTS/CTS. | DS-PIN; DS-AF (AF8) |
-| C3 active-low enable/reset | PC0 | 8 | GPIO, open-drain; confirmed by session 3 | `C3_EN_N`: HIGH-Z releases reset; drive LOW to hold C3 in reset. Add a 10 kΩ pull-up; 1 µF from CHIP_EN to GND is the Espressif reference, but fit/value remains gated on exact module and rail-ramp review. | DS-PIN; session 3 C3 audit |
-| C3 active-low boot strap | PC1 | 9 | GPIO, open-drain; confirmed by session 3 | `C3_BOOT_N` controls C3 GPIO9: 10 kΩ pull-up to C3 3.3 V selects normal boot; assert LOW only while resetting for ROM download mode, then release HIGH-Z. | DS-PIN; session 3 C3 audit |
+| C3 link TX | PC10 | 51 | UART4 TX, AF8 | UART idle HIGH; route to XIAO D7/GPIO20/U0RXD. No RTS/CTS. | DS-PIN; DS-AF (AF8) |
+| C3 link RX | PC11 | 52 | UART4 RX, AF8 | Input idle HIGH; route from XIAO D6/GPIO21/U0TXD. No RTS/CTS. | DS-PIN; DS-AF (AF8) |
+| Unused with XIAO | PC0 | 8 | Unconnected GPIO | No C3 reset control or external bias; XIAO reset is board-local. | DS-PIN; current XIAO integration |
+| Unused with XIAO | PC1 | 9 | Unconnected GPIO | No C3 boot control or external bias; XIAO boot is board-local. | DS-PIN; current XIAO integration |
 | Native USB VBUS sense | PA9 | 42 | OTG_FS_VBUS input | Sense through 4.7 kΩ series from connector VBUS and 10 kΩ from PA9 to GND. No connection to any HAT power rail; the divider keeps PA9 within the unpowered-pin voltage limit. | DS-PIN |
 | Native USB D− | PA11 | 44 | OTG_FS_DM, AF10 | USB peripheral pins remain Hi-Z until configured; no external pull-up/down. Route as a 90 Ω differential pair through the ESD device. | DS-PIN; DS-AF (AF10) |
 | Native USB D+ | PA12 | 45 | OTG_FS_DP, AF10 | USB peripheral pins remain Hi-Z until configured; no external pull-up/down. Route as a 90 Ω differential pair through the ESD device. | DS-PIN; DS-AF (AF10) |
@@ -109,15 +115,15 @@ or protection.
 | Programming/debug | SWDIO, SWCLK, NRST, GND, and target 3.3 V reference on a keyed header; debugger must not source target power. | DS8626 Table 7, pp. 47–58; keep the F405 as the sole board-power source. |
 | USB connector | GCT USB4105-GF-A USB Type-C receptacle, USB 2.0 only; 5.1 kΩ Rd from each CC pin to GND; connector shield bonded to GND at the connector. | [GCT USB4105-GF-A](https://gct.co/connector/usb4105-gf-a). No SuperSpeed or source/host role. |
 | USB protection and VBUS | ST USBLC6-2SC6 for D+/D− ESD protection, placed at the receptacle. VBUS reaches PA9 only through 4.7 kΩ series / 10 kΩ pulldown sensing; never connect VBUS to +5V_Boot, 3.3 V, or any HAT supply rail. | [ST USBLC6-2](https://www.st.com/en/protections-and-emi-filters/usblc6-2.html); [ST VBUS-sensing guidance](https://community.st.com/stm32-mcus-60/management-of-vbus-sensing-for-usb-device-design-93); [AN4879](https://www.st.com/resource/en/application_note/dm00296349-usb-hardware-and-pcb-guidelines-using-stm32-mcus-stmicroelectronics.pdf). The divider is a sense path only and keeps PA9 within its unpowered input limit. |
-| C3 support/control | Bare ESP32-C3-MINI-1U with external antenna; PC0=`C3_EN_N`, PC1=`C3_BOOT_N`, confirmed by session 3. Both are F405 open-drain controls with 10 kΩ pull-ups to C3 3.3 V. | See the C3 audit below for 3.3 V power, RF, UART, strap, timing, recovery, and authority requirements. Espressif's 1 µF CHIP_EN capacitor is a reference, not a final BOM commitment; confirm fit/value against the exact module and final rail ramp. |
+| C3 coprocessor | Seeed XIAO ESP32C3 development board, SKU 113991054; 5V input from `+5V_Boot`; 3V3_OUT unused; D6/D7 connected to UART4. | Verify exact board revision, `+5V_Boot` current margin, and access to onboard USB-C/reset/boot controls during layout. No Wi-Fi/OTA firmware behavior is implemented by this schematic change. |
 | UART interfaces | CH340 debug (USART1), UDI (USART3), and C3 application UART (UART4) are separate 3.3 V logic links. UART lines idle HIGH; keep endpoints on a common powered logic domain and avoid driving an unpowered target. | Verify final interface circuits, series protection, and startup behavior in the schematic review. |
 
 ## Remaining uncertainties and gates
 
-- Session 3 confirmed the bare ESP32-C3-MINI-1U external-antenna module path
-  and PC0=`C3_EN_N` / PC1=`C3_BOOT_N`. Confirm the exact orderable module and
-  antenna/connector before layout; verify the EN capacitor and reset timing
-  against the selected module and final 3.3 V rail ramp.
+- The selected XIAO board revision and its actual `+5V_Boot` load/current
+  margin remain to be verified. During layout, confirm the board can be
+  mounted without obscuring its USB-C connector or reset/boot buttons. No
+  PCB, DRC, or bench validation exists for this integration.
 - Rev-C ISET control polarity, fault routing, and the shift-register all-off
   word remain unverified because of source conflicts. Per user direction,
   these are not prerequisites to starting Rev-D integration: treat existing
@@ -160,27 +166,52 @@ or protection.
 - Confirm the reset-capacitor release time, regulator headroom, VDDA noise,
   PC13 sink-current margin, and fan PWM frequency during schematic/firmware
   integration.
-- The session-4 support sheet is schematic-only. The C3 connector represents
-  an external module interface; module supply decoupling, GPIO2/GPIO8 boot
-  straps, UART0 recovery header, antenna/RF layout, and final connector
-  selection remain for full HAT integration. Its SWD header footprint and
+- The separate session-4 support sheet is the unchanged pre-XIAO design and
+  its J4 remains a logical external C3 interface. It is not the active
+  full-HAT implementation. The full-HAT schematic now represents the XIAO
+  board, but still has no PCB, module-clearance review, power-budget
+  qualification, or bench validation. Its SWD header footprint and
   exact USB footprint mapping also require review.
 - No Rev-D PCB DRC or bench validation exists; the ERC and netlist review do
   not validate capacitor selection, clock startup, reset timing, USB signal
   integrity, ESD placement, or VBUS behavior.
 
-## C3 coprocessor audit and Rev-D contract
+## XIAO coprocessor interface (current)
 
-The Rev-C schematic and exported netlist were inspected without modifying
-either file. U2 is named `ESP32_C3_mini`, but its footprint and part metadata
-identify Seeed SKU `113991054` (XIAO ESP32C3), a development board rather than
-a bare ESP32-C3-MINI module. The symbol does not expose the board's EN or USB
-signals, so this footprint does not support the required STM32-controlled
-reset or a schematic-verifiable USB programming path. Select a bare module
-with exposed EN and strap pins for Rev-D. The selected module path is a bare
-ESP32-C3-MINI-1U with an external antenna, allowing the antenna to be
-positioned clear of the HAT's switching power hardware. Confirm the exact
-orderable module variant and antenna/connector before layout.
+The selected coprocessor is the Seeed XIAO ESP32C3 development board, SKU
+113991054, replacing the earlier bare ESP32-C3-MINI-1U proposal. The active
+full-HAT MCU sheet represents it with a 14-pin connector symbol and the
+project-local Seeed DIP footprint. The footprint is adapted from
+[Seeed-Studio/OPL_Kicad_Library](https://github.com/Seeed-Studio/OPL_Kicad_Library/tree/master/Seeed%20Studio%20XIAO%20Series%20Library)
+under CC-BY-SA-4.0; its upstream pad numbering and geometry are retained,
+with external 3D-model references removed.
+
+| XIAO pad | Board signal | Full-HAT connection |
+|---:|---|---|
+| 1-6 | D0-D5 / GPIO2-GPIO7 | No-connect |
+| 7 | D6 / GPIO21 / U0TXD | `C3_UART_TX` to F405 PC11 / UART4 RX |
+| 8 | D7 / GPIO20 / U0RXD | `C3_UART_RX` from F405 PC10 / UART4 TX |
+| 9-11 | D8-D10 / GPIO8-GPIO10 | No-connect |
+| 12 | 3V3_OUT | No-connect; do not parallel the XIAO regulator with the HAT 3.3V rail |
+| 13 | GND | GND |
+| 14 | VBUS / 5V | `+5V_Boot` |
+
+The XIAO's USB-C connector, reset button, and boot button are local to the
+development board; the F405 does not control reset or boot. PC0 and PC1 are
+explicitly unconnected and their old firmware pin constants are removed.
+Wi-Fi, OTA, C3 startup behavior, and the selected board's measured current
+remain unimplemented/unverified. Layout review must confirm USB/button access,
+mechanical clearance, and sufficient `+5V_Boot` current margin.
+
+## Superseded bare-module C3 audit and contract (historical)
+
+The earlier Rev-C schematic and exported netlist were inspected without
+modifying either file. U2 was named `ESP32_C3_mini`, but its footprint and part
+metadata identified Seeed SKU `113991054` (XIAO ESP32C3). The initial
+evaluation proposed a bare ESP32-C3-MINI-1U with STM32-controlled reset/boot
+and external antenna; that proposal is superseded by the current XIAO decision
+above. The notes below are retained as historical reasoning only and are not
+requirements for the selected XIAO implementation.
 
 ### Rev-C U2 netlist findings
 
@@ -382,13 +413,14 @@ Review findings and qualification status:
   powered/unpowered insertion test, crystal startup test, or bench test was
   performed. Review ESD placement and 90 Ω USB routing during layout.
 
-### User-approved integration direction (2026-10-09)
+### Historical user-approved integration direction (2026-10-09; superseded)
 
 - Prior HAT circuits are working reuse candidates and may be replaced as
   needed. A full Rev-C bench requalification is not required before Rev-D
   integration. The fan is untested; its later bench check is nonblocking.
-- Replace the old ESP32-C3 development-board implementation with the bare
-  ESP32-C3-MINI-1U external-antenna path defined here.
+- At that time, replace the old ESP32-C3 development-board implementation
+  with the bare ESP32-C3-MINI-1U external-antenna path defined here. This
+  specific choice is superseded by the current XIAO decision above.
 - The supplied 2026-08-28 production Rev-C PCB/Gerber/drill set is the working
   manufacturing reference. Exact physical-board and schematic correlation
   remain unresolved; neither manufacturing outputs nor the committed
