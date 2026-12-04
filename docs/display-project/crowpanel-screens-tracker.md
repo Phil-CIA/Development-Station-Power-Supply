@@ -22,6 +22,38 @@ merged PR so the next session can rebase / continue cleanly.
 - All host↔display messaging must conform to the UDI framing
   (`CMD:` / `ACK:` / `EVT:` / `ERR:`).
 
+## Rev-D HAT to CrowPanel bring-up plan
+
+**Status: planning; no Rev-D display connection or bench result established.**
+Track current-board integration under [#126](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/126)
+and the future wiring/power-path investigation under
+[#95](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/95).
+The latter does not authorize a redesign or unsafe electrical experiments.
+The [UDI standard](../DISPLAY_INTERFACE_STANDARD.md) records the Blue Pill
+split-connector arrangement; it is a reference, not a verified Rev-D pinout.
+
+| Workstream | Owner / handoff | Completion evidence and dependencies |
+|---|---|---|
+| Board and source identity | Operator, assisted by coordinator or VS Code agent | Identify the assembled HAT and CrowPanel revisions, current schematic/PCB source, connector labels, cables and switch setting; record photos and source revisions. Do not equate older panel notes or Rev-B J21 with verified Rev-D wiring. |
+| Electrical and connector review | Agent reviews sources; operator confirms physical board | Trace each end's power, ground, TX and RX, connector orientation, voltage levels and available current. Review panel USB and host 5 V paths, isolation/backfeed and powered/unpowered signal behavior from revision-matched sources. Record verified facts, source references and unknowns in #95; do not assume two supplies may be connected together. |
+| Isolated diagnostic | Firmware agent prepares a separate plan; implementation follows review | Reconcile candidate UART pins against the actual Rev-D design and firmware. Specify a minimal isolated diagnostic with safe output behavior, build and host-side checks, and recovery; the existing full F405 application has known pin conflicts. No device programming without operator approval. |
+| Bench connection and link | Operator with coordinator | Only after electrical review and a reviewed test procedure: confirm wiring with power removed, establish a suitable power arrangement, and record observations for display startup and receive/transmit behavior. Verify UDI framing and a non-output-changing request/response where supported. Stop on unexpected voltage, current, reset or communication behavior. |
+| Evidence and follow-on | Coordinator | Record configuration, firmware revisions, measurements, logs, results and unresolved checks. Cross-reference #126 and #95 without closing either on partial evidence; use [#40](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/40) for a repeatable startup routine and [#87](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/87) for later dashboard evidence. |
+
+Before any powered connection, resolve source and cable identity, power-path
+and partial-power questions, and the proposed supply/current limit with the
+operator. Do not hot-plug, combine USB and host power, or drive signals into
+an unpowered board unless the specific configuration is proven safe and the
+operator approves it. Do not enable or switch real outputs as part of this
+link check. Uploads and other bench actions need separate operator approval;
+use the guarded CrowPanel upload flow when applicable.
+
+The existing CrowPanel UART1 split wiring and prior successful uploads are
+user-reported Blue Pill evidence, not proof of Rev-D electrical compatibility
+or a working Rev-D telemetry round trip. Acknowledgements alone are not proof
+of measured rail state. Any future hardware change belongs in a separate
+reviewed hardware PR with corresponding interface documentation.
+
 ## Bucket status
 
 Legend: ⬜ not started · 🟡 in progress · 🟢 merged · 🔴 blocked
