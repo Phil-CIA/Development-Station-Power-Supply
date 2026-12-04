@@ -17,15 +17,16 @@ The existing `f405rg` PlatformIO environment sets
 `STM32_ENABLE_BRINGUP_BENCH_COMMANDS=1`, so the F405 build includes the
 full-bench command set. No rollback of the compact F103 profile is needed to
 restore those commands. This does not establish that the F405 firmware matches
-the final Rev-D schematic or works on hardware. The next work is to preserve
-and review the user's actual Rev-D design, reconcile F405 pin ownership and
-firmware behavior against it, then re-check the intended features on F405
-hardware. Track the implementation and validation gates under issue #126.
+the final Rev-D schematic or works on hardware. The user's `My_Edits` design
+is preserved, and initial isolated hardware tests are recorded below. Reconcile
+F405 pin ownership and firmware behavior against that design, then re-check
+the intended features on hardware. Track the remaining implementation and
+validation gates under issue #126.
 
 ### Issue #126 F405 transition checklist (source/build now vs board-required)
 
-Use this checklist to separate what is provable today from what must wait for
-physical Rev-D hardware.
+Use this checklist to separate source/build review from the remaining
+board-required checks. Initial board observations are recorded below.
 
 **Can be checked now (source/build review only):**
 
@@ -43,7 +44,7 @@ physical Rev-D hardware.
 - [ ] Keep `.net`, `ERC.rpt`, and `DRC.rpt` out of pass/fail evidence when they
   predate the preserved source set.
 
-**Must wait for hardware-in-hand (bench execution required):**
+**Board-required checks (bench execution required):**
 
 - [ ] Verify actual PCB routing continuity for the chosen UART4 loader path
   (`PC10 -> C3 GPIO0`, `PC11 <- C3 GPIO1`) and polarity/direction at pads.
@@ -56,8 +57,38 @@ physical Rev-D hardware.
 - [ ] Re-run ERC/DRC/netlist generation from the preserved source and review any
   errors against the board revision before claiming readiness.
 
-Do not claim bench readiness, electrical validation, or fabrication readiness
-until the board is present and these hardware-gated checks are executed.
+The initial tests below do not complete these broader hardware gates or
+establish electrical or fabrication readiness.
+
+### Rev-D F405 initial bench record
+
+The user reports the assembled F405/SuperMini HAT matches the preserved
+`My_Edits` PCB in `hardware/kicad/dsp-regulator-hat-rev-d-full/`. This is
+operator-reported board identity, not an independent full assembly or
+net-by-net verification. The earlier hierarchical starter is a different
+source. The existing main `f405rg` application has known pin conflicts and
+was not used for these tests.
+
+| Step | Evidence and limits |
+|---|---|
+| Initial power and debug | User supplied 5 V with a 185 mA current limit, observed about 35 mA and measured `+3.3V_Boot` at 3.28 V; STM32Cube/ST-Link read MCU metadata. ST-Link subsequently programmed and verified the test images. Invalid-image recovery, reset safety, and BOOT0 behavior remain untested. |
+| D12/D13 | User confirmed both installed WS2812B pixels blinked from PB12 at low brightness and supply behavior remained normal. User reported no level shifter; operation on this board does not establish guaranteed 3.3 V-to-5 V input-level margin. |
+| Native USB | The isolated CDC image enumerated as `0483:5740` on Windows COM4; repeated heartbeat and host-to-device echo were observed. The user also saw serial output. Other cable/power sequencing and long-term stability remain unverified. |
+| Local I2C | PB8/SCL and PB9/SDA at 100 kHz accessed the on-HAT AHT20 at `0x38`; repeated status `0x18` and plausible temperature/humidity readings were observed. The diagnostic does not validate measurement accuracy or check the frame CRC. |
+| Connected main board | User subsequently reported powering the HAT from the main board and connecting I2C. The diagnostic repeatedly received ACKs at `0x40`, `0x41`, and `0x58`, expected by the existing firmware for two INA3221s and an AW9523, while AHT20 readings continued. The actual main-board revision and wiring were not independently verified. ACKs do not identify devices or validate INA measurements, AW outputs, bus voltage/pull-ups, rail sharing, or safe operation. |
+
+Reproducible isolated LED, USB, and I2C test projects are under
+`stm32-bluepill-bringup/revd_*_test_project/`; the I2C image was the last
+flashed. It sends AHT20 measurement commands and may initialize that sensor,
+but does not configure the INA or AW devices or initialize rail-control pins.
+Flash backups were preserved in the bring-up session's files and are not part
+of this repository.
+
+Remaining gates include complete source/pin reconciliation, main-board
+connector and power-domain review, I2C electrical margins and device register
+verification, output-safe states, fault protection, C3 and UART4 loader,
+recovery, USB power sequencing, and fresh ERC/DRC. Refer to issue #126;
+these partial observations do not close its implementation or release gates.
 
 This was built by reading the actual firmware source in all four targets
 (not just the design docs), so the status column reflects what the code
