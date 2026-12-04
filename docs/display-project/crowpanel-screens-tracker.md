@@ -22,6 +22,86 @@ merged PR so the next session can rebase / continue cleanly.
 - All host↔display messaging must conform to the UDI framing
   (`CMD:` / `ACK:` / `EVT:` / `ERR:`).
 
+## Rev-D HAT to CrowPanel bring-up plan
+
+**Status: isolated Rev-D UDI request/response observed; full integration remains open.**
+Track current-board integration under [#126](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/126)
+and the future wiring/power-path investigation under
+[#95](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/95).
+The latter does not authorize a redesign or unsafe electrical experiments.
+The [UDI standard](../DISPLAY_INTERFACE_STANDARD.md) records the Blue Pill
+split-connector arrangement; it is a reference, not a verified Rev-D pinout.
+
+| Workstream | Owner / handoff | Completion evidence and dependencies |
+|---|---|---|
+| Board and source identity | Operator, assisted by coordinator or VS Code agent | Identify the assembled HAT and CrowPanel revisions, current schematic/PCB source, connector labels, cables and switch setting; record photos and source revisions. Do not equate older panel notes or Rev-B J21 with verified Rev-D wiring. |
+| Electrical and connector review | Agent reviews sources; operator confirms physical board | Trace each end's power, ground, TX and RX, connector orientation, voltage levels and available current. Review panel USB and host 5 V paths, isolation/backfeed and powered/unpowered signal behavior from revision-matched sources. Record verified facts, source references and unknowns in #95; do not assume two supplies may be connected together. |
+| Isolated diagnostic | Firmware agent prepares a separate plan; implementation follows review | Reconcile candidate UART pins against the actual Rev-D design and firmware. Specify a minimal isolated diagnostic with safe output behavior, build and host-side checks, and recovery; the existing full F405 application has known pin conflicts. No device programming without operator approval. |
+| Bench connection and link | Operator with coordinator | Only after electrical review and a reviewed test procedure: confirm wiring with power removed, establish a suitable power arrangement, and record observations for display startup and receive/transmit behavior. Verify UDI framing and a non-output-changing request/response where supported. Stop on unexpected voltage, current, reset or communication behavior. |
+| Evidence and follow-on | Coordinator | Record configuration, firmware revisions, measurements, logs, results and unresolved checks. Cross-reference #126 and #95 without closing either on partial evidence; use [#40](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/40) for a repeatable startup routine and [#87](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/87) for later dashboard evidence. |
+
+Before any powered connection, resolve source and cable identity, power-path
+and partial-power questions, and the proposed supply/current limit with the
+operator. Do not hot-plug, combine USB and host power, or drive signals into
+an unpowered board unless the specific configuration is proven safe and the
+operator approves it. Do not enable or switch real outputs as part of this
+link check. Uploads and other bench actions need separate operator approval;
+use the guarded CrowPanel upload flow when applicable.
+
+The existing CrowPanel UART1 split wiring and prior successful uploads are
+user-reported Blue Pill evidence, not proof of Rev-D electrical compatibility
+or a working Rev-D telemetry round trip. Acknowledgements alone are not proof
+of measured rail state. Any future hardware change belongs in a separate
+reviewed hardware PR with corresponding interface documentation.
+
+### Rev-D UART source discrepancy: resolve before wiring
+
+The preserved `DSP-Regulator-HAT-Rev_D_My_Edits.kicad_pcb` associates
+U1 PB10 with `DISP_UART_RX` and PB11 with `DISP_UART_TX`; its series-resistor
+net associations lead respectively toward J9 pads 4 and 3. The embedded F405
+symbol in the matching `.kicad_sch` lists PB10 as an alternate USART3 TX and
+PB11 as an alternate USART3 RX, consistent with the F405 firmware pin header.
+This conflicts with the older host-direction net names and J21 convention.
+
+These are source associations, not proof of physical continuity, completed
+routing, connector orientation, or the installed board's identity. Confirm
+the current schematic and PCB against the assembled board and obtain
+power-off continuity evidence before deciding the cable pinout. Independently
+confirm J9 power/ground and the actual CrowPanel revision, switch and pinout;
+do not assume a straight-through cable.
+
+### Live UART diagnostic
+
+On 2026-12-04 the isolated F405 diagnostic was flashed and verified. Its
+binary SHA-256 was
+`50AEF2486A32C2F388145A03255A2A8640350DD6A2729215B0439F8918585045`;
+the source included uncommitted diagnostic changes. It uses USART3 PB10 TX
+and PB11 RX and emits `EVT:DIAG READY` every five seconds.
+
+On the CrowPanel console, `SCREEN SETUP` produced the following replies:
+
+```text
+udi ack: DIAG GET OUTPUT
+udi ack: DIAG GET ILIM CH1
+udi ack: DIAG GET ILIM CH2
+```
+
+`UDI_STATUS` changed from `tx=6 ack=3 err=3 evt=424` to
+`tx=9 ack=6 err=3 evt=425`. A second Setup refresh produced the same three
+ACKs and increased `tx` and `ack` to 12 and 9. `EVT:DIAG READY` was also
+received. This establishes a diagnostic request/response round trip, not
+real output state, current limits, telemetry, or rail control. The operator
+reported restarting the panel, but counters continued from the first capture,
+so a clean restart and clearing of previously cached values were not verified.
+Malformed and overlength rejection were tested on the host, not on hardware.
+
+The earlier IO19/IO20 probe results cannot establish pin direction:
+`PROBE` resets the tested GPIO and does not restore UART1. The source on this
+branch selects RX=IO20 / TX=IO19, but the currently running panel image and
+its mapping were not independently identified. No pin change is warranted
+solely from those probe results. The operator reports continuity to the F405
+pins; the exact panel connector pin mapping remains unverified.
+
 ## Bucket status
 
 Legend: ⬜ not started · 🟡 in progress · 🟢 merged · 🔴 blocked
