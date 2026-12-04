@@ -70,6 +70,25 @@ power-off continuity evidence before deciding the cable pinout. Independently
 confirm J9 power/ground and the actual CrowPanel revision, switch and pinout;
 do not assume a straight-through cable.
 
+### Live UART pin result
+
+The Rev-D isolated diagnostic is build- and upload-verified. It uses USART3
+PB10 TX and PB11 RX and emits `EVT:DIAG READY` every five seconds. A live
+CrowPanel console probe found IO19 remained high with zero transitions, IO20
+showed 102 transitions, and UART receive counters remained at zero.
+
+With the current CrowPanel firmware, IO19 is RX and IO20 is TX. The data
+wiring is therefore:
+
+| Rev-D J9 | MCU-side signal | CrowPanel UART1-OUT |
+|---|---|---|
+| Pin 4 | PB10 TX | Pin 3 / IO19 RX |
+| Pin 3 | PB11 RX | Pin 4 / IO20 TX |
+
+Make this data-only repin with power removed and keep pin 1/power and
+pin 2/GND unchanged. This establishes communication diagnostics only; it does
+not establish measured rail telemetry or output safety.
+
 ## Bucket status
 
 Legend: ⬜ not started · 🟡 in progress · 🟢 merged · 🔴 blocked
