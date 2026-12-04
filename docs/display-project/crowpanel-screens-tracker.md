@@ -24,7 +24,7 @@ merged PR so the next session can rebase / continue cleanly.
 
 ## Rev-D HAT to CrowPanel bring-up plan
 
-**Status: planning; no Rev-D display connection or bench result established.**
+**Status: isolated Rev-D UDI request/response observed; full integration remains open.**
 Track current-board integration under [#126](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/126)
 and the future wiring/power-path investigation under
 [#95](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/95).
@@ -70,26 +70,37 @@ power-off continuity evidence before deciding the cable pinout. Independently
 confirm J9 power/ground and the actual CrowPanel revision, switch and pinout;
 do not assume a straight-through cable.
 
-### Live UART pin result
+### Live UART diagnostic
 
-The Rev-D isolated diagnostic is build- and upload-verified. It uses USART3
-PB10 TX and PB11 RX and emits `EVT:DIAG READY` every five seconds. A live
-CrowPanel console probe, after the panel's Setup requests had settled, found
-IO19 remained high with zero transitions and IO20 showed 204 transitions in
-seven seconds. The F405 CDC log did not show the panel's Setup requests;
-CrowPanel `UDI_STATUS` reported `tx=12`, `ack=0`, `err=0`, `evt=0`. The
-operator reports continuity from the cable through to the F405 pins.
+On 2026-12-04 the isolated F405 diagnostic was flashed and verified. Its
+binary SHA-256 was
+`50AEF2486A32C2F388145A03255A2A8640350DD6A2729215B0439F8918585045`;
+the source included uncommitted diagnostic changes. It uses USART3 PB10 TX
+and PB11 RX and emits `EVT:DIAG READY` every five seconds.
 
-The evidence points to HAT TX appearing on IO20, while the existing panel
-firmware was configured to receive on IO19. The IO20 transition count is not
-by itself proof of signal source, and the CrowPanel connector's physical pin
-number remains unverified. Accordingly, the CrowPanel firmware was changed
-to UART1 RX=IO20 / TX=IO19 as a software-only diagnostic; its PlatformIO
-build passes, but this revision has not been flashed. No claim of working
-communication is made. The next check is to flash this panel build and
-observe the HAT diagnostic's rejected-command log and CrowPanel EVT counter.
-This tests only UDI transport and does not establish measured rail telemetry
-or output behavior.
+On the CrowPanel console, `SCREEN SETUP` produced the following replies:
+
+```text
+udi ack: DIAG GET OUTPUT
+udi ack: DIAG GET ILIM CH1
+udi ack: DIAG GET ILIM CH2
+```
+
+`UDI_STATUS` changed from `tx=6 ack=3 err=3 evt=424` to
+`tx=9 ack=6 err=3 evt=425`. A second Setup refresh produced the same three
+ACKs and increased `tx` and `ack` to 12 and 9. `EVT:DIAG READY` was also
+received. This establishes a diagnostic request/response round trip, not
+real output state, current limits, telemetry, or rail control. The operator
+reported restarting the panel, but counters continued from the first capture,
+so a clean restart and clearing of previously cached values were not verified.
+Malformed and overlength rejection were tested on the host, not on hardware.
+
+The earlier IO19/IO20 probe results cannot establish pin direction:
+`PROBE` resets the tested GPIO and does not restore UART1. The source on this
+branch selects RX=IO20 / TX=IO19, but the currently running panel image and
+its mapping were not independently identified. No pin change is warranted
+solely from those probe results. The operator reports continuity to the F405
+pins; the exact panel connector pin mapping remains unverified.
 
 ## Bucket status
 

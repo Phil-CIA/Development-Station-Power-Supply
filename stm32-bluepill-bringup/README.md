@@ -30,10 +30,11 @@ Upload only after reviewing the connected hardware and power state.
 | `revd_led_test_project` | Blinks two low-brightness WS2812B pixels on PB12. |
 | `revd_usb_test_project` | Blinks the pixels and sends a USB CDC heartbeat and serial echo. |
 | `revd_i2c_test_project` | Blinks the pixels, reads the AHT20 on PB8/PB9 at 100 kHz, and periodically probes addresses `0x40`, `0x41`, and `0x58`. It can initialize the AHT20 if uncalibrated; it sends no INA3221 or AW9523 register commands and does not initialize rail-control outputs. |
-| `revd_udi_test_project` | Standalone, unvalidated display-link diagnostic; see its [safety gates and behavior](revd_udi_test_project/README.md). |
+| `revd_udi_test_project` | Standalone display-link diagnostic; Setup GETs receive diagnostic-only ACKs. A CrowPanel round trip was observed; see its [behavior and limits](revd_udi_test_project/README.md). |
 
-The last flashed image was the I2C diagnostic. Its ACKs alone do not prove
-device identity, readings, output states, or electrical margins. See the
+The latest F405 image flashed in this bring-up was the isolated UDI diagnostic.
+Its ACKs do not report output states or current limits. The earlier I2C
+diagnostic's ACKs alone do not prove device identity or readings. See the
 [bench record](../docs/FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-initial-bench-record)
 for observations and open gates.
 

@@ -76,11 +76,13 @@ was not used for these tests.
 | Native USB | The isolated CDC image enumerated as `0483:5740` on Windows COM4; repeated heartbeat and host-to-device echo were observed. The user also saw serial output. Other cable/power sequencing and long-term stability remain unverified. |
 | Local I2C | PB8/SCL and PB9/SDA at 100 kHz accessed the on-HAT AHT20 at `0x38`; repeated status `0x18` and plausible temperature/humidity readings were observed. The diagnostic does not validate measurement accuracy or check the frame CRC. |
 | Connected main board | User subsequently reported powering the HAT from the main board and connecting I2C. The diagnostic repeatedly received ACKs at `0x40`, `0x41`, and `0x58`, expected by the existing firmware for two INA3221s and an AW9523, while AHT20 readings continued. The actual main-board revision and wiring were not independently verified. ACKs do not identify devices or validate INA measurements, AW outputs, bus voltage/pull-ups, rail sharing, or safe operation. |
+| CrowPanel UDI | The isolated F405 diagnostic was flashed and verified on 2026-12-04. Two Setup refreshes each produced all three `ACK:DIAG GET ...` responses on the panel console; `EVT:DIAG READY` was also observed. These replies contain no output or current-limit values. Clean-restart behavior, malformed-input handling on hardware, telemetry and control remain unverified. See the [display tracker](display-project/crowpanel-screens-tracker.md#live-uart-diagnostic). |
 
-Reproducible isolated LED, USB, and I2C test projects are under
-`stm32-bluepill-bringup/revd_*_test_project/`; the I2C image was the last
-flashed. It sends AHT20 measurement commands and may initialize that sensor,
-but does not configure the INA or AW devices or initialize rail-control pins.
+Reproducible isolated LED, USB, I2C, and UDI test projects are under
+`stm32-bluepill-bringup/revd_*_test_project/`; the UDI diagnostic was the last
+image flashed. The earlier I2C image sends AHT20 measurement commands and may
+initialize that sensor, but does not configure the INA or AW devices or
+initialize rail-control pins.
 Flash backups were preserved in the bring-up session's files and are not part
 of this repository.
 
