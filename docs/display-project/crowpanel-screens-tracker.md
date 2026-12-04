@@ -74,20 +74,22 @@ do not assume a straight-through cable.
 
 The Rev-D isolated diagnostic is build- and upload-verified. It uses USART3
 PB10 TX and PB11 RX and emits `EVT:DIAG READY` every five seconds. A live
-CrowPanel console probe found IO19 remained high with zero transitions, IO20
-showed 102 transitions, and UART receive counters remained at zero.
+CrowPanel console probe, after the panel's Setup requests had settled, found
+IO19 remained high with zero transitions and IO20 showed 204 transitions in
+seven seconds. The F405 CDC log did not show the panel's Setup requests;
+CrowPanel `UDI_STATUS` reported `tx=12`, `ack=0`, `err=0`, `evt=0`. The
+operator reports continuity from the cable through to the F405 pins.
 
-With the current CrowPanel firmware, IO19 is RX and IO20 is TX. The data
-wiring is therefore:
-
-| Rev-D J9 | MCU-side signal | CrowPanel UART1-OUT |
-|---|---|---|
-| Pin 4 | PB10 TX | Pin 3 / IO19 RX |
-| Pin 3 | PB11 RX | Pin 4 / IO20 TX |
-
-Make this data-only repin with power removed and keep pin 1/power and
-pin 2/GND unchanged. This establishes communication diagnostics only; it does
-not establish measured rail telemetry or output safety.
+The evidence points to HAT TX appearing on IO20, while the existing panel
+firmware was configured to receive on IO19. The IO20 transition count is not
+by itself proof of signal source, and the CrowPanel connector's physical pin
+number remains unverified. Accordingly, the CrowPanel firmware was changed
+to UART1 RX=IO20 / TX=IO19 as a software-only diagnostic; its PlatformIO
+build passes, but this revision has not been flashed. No claim of working
+communication is made. The next check is to flash this panel build and
+observe the HAT diagnostic's rejected-command log and CrowPanel EVT counter.
+This tests only UDI transport and does not establish measured rail telemetry
+or output behavior.
 
 ## Bucket status
 
