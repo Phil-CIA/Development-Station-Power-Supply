@@ -34,11 +34,17 @@ Current plan:
 
 Current power-hardware status:
 
+- **Rev-D HAT bench bring-up:** the user reports the assembled HAT matches
+  the preserved `My_Edits` PCB. Limited tests have demonstrated ST-Link access,
+  both PB12-driven pixels, native USB CDC, the local AHT20, and I2C address
+  ACKs from the connected main board. This is not full firmware, rail-control,
+  protection, or electrical qualification. See the
+  [F405 bench record](docs/FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-initial-bench-record).
 - The 3.3V regulator selector redesign is bench-proven in normal remote-sense operation; fallback and 5V TLV9352 checks remain open.
 - The Rev-B HAT current-range switch remains bypassed pending MOSFET pinout and Vgs validation.
 - HAT Rev-C implements four-channel differential OCP with dual INA2180A2 amplifiers and dual TLV1702 comparators.
 - HAT Rev-C's 2026-08-14 clean ERC is superseded: a 2026-09-21 check found 82 ERC violations and 161 DRC violations plus 129 unconnected items (see RB-012). RB-012 remains a PCB release gate for Kelvin routing, bypassing, thresholds, hysteresis, footprints, and final DRC/connectivity validation.
-- **Rev-D HAT is a hardware-first deliverable:** bare STM32F405RG LQFP64 plus the actual Teyleten Robot ESP32-C3 SuperMini are selected. The October 15 decisions in [#126](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/126) select native F405 USB CDC replacing CH340, a separate custom F405 loader over UART4 (PC10 TX to C3 GPIO0 RX; PC11 RX from GPIO1 TX), and independent ST-Link recovery. They supersede the October 13-14 USB-deferred/bare-MINI-1U proposals. The user's manually maintained `My_Edits` schematic must be preserved and reviewed; this worktree does not contain it and the repository's partial starter is not a substitute. Firmware pin alignment, electrical/footprint qualification, PCB/DRC, and bench validation remain open under #126; existing-indicator policy is [#125](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/125). See `docs/HAT_CONTROLLER_EVALUATION.md` for the reconciliation and historical review boundary. No fabrication or hardware validation is claimed.
+- **Rev-D HAT is a hardware-first deliverable:** bare STM32F405RG LQFP64 plus the actual Teyleten Robot ESP32-C3 SuperMini are selected. The October 15 decisions in [#126](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/126) select native F405 USB CDC replacing CH340, a separate custom F405 loader over UART4 (PC10 TX to C3 GPIO0 RX; PC11 RX from GPIO1 TX), and independent ST-Link recovery. They supersede the October 13-14 USB-deferred/bare-MINI-1U proposals. The manually maintained `My_Edits` schematic, project and PCB are preserved under `hardware/kicad/dsp-regulator-hat-rev-d-full/`; the historical partial starter is not a substitute. Firmware pin alignment, electrical/footprint qualification, PCB/DRC, and remaining bench validation are open under #126; existing-indicator policy is [#125](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/125). See `docs/HAT_CONTROLLER_EVALUATION.md` for the reconciliation and historical review boundary. Limited bench observations above do not establish fabrication readiness.
 - See `docs/DEV_STATION_HANDOFF_2026-08-14.md` for the active restart state.
 
 **Immediate firmware priority (2026-10-24):** The next controller work is the

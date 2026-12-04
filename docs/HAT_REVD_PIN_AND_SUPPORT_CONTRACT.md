@@ -8,7 +8,9 @@ and a custom F405 loader over UART4 PC10 TX to GPIO0 RX / PC11 RX from GPIO1
 TX. PB6/PB7/PD2 are spare links to C3 GPIO5/6/7; PC0/PC1 radio controls are
 not required now. Do not wire CH340 to PB6/PB7 or add a PC13 status LED based
 on the historical table. The complete current pin contract still requires
-reconciliation with the manually edited `My_Edits` schematic, absent here.
+reconciliation with the preserved manually edited `My_Edits` source.
+For limited initial hardware observations, see the
+[F405 bench record](FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-initial-bench-record).
 See [current handoff](HAT_CONTROLLER_EVALUATION.md).
 
 ## Historical support contract and evidence

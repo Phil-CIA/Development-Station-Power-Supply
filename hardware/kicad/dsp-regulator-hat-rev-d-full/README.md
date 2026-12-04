@@ -1,9 +1,14 @@
 # DSP Regulator HAT Rev-D Full - Selected-source integration
 
-**Status: partial integration, not a complete full-HAT schematic.** The
+**Scope: historical hierarchical starter, not the preserved `My_Edits`
+design.** The
 editable HAT sheet was rebuilt on 2026-10-10 from the user's explicitly
-selected Rev-C schematic. The design is not a fabrication release or a
-bench-validated hardware identity; there is no PCB or PCB DRC result.
+selected Rev-C schematic. That starter is not a fabrication release and has
+no PCB or PCB DRC result. The separately preserved `My_Edits` project,
+schematic and PCB are listed below. The user reports the assembled Rev-D board
+matches that PCB; limited bench results are recorded in the
+[F405 bench record](../../../docs/FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-initial-bench-record).
+This does not independently verify every physical connection.
 
 ## Open and edit this project
 

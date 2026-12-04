@@ -4,9 +4,9 @@
 
 - `bluepill_f103c8`: Rev-C STM32F103C8 Blue Pill bring-up target.
 - `f405rg`: build-only Rev-D STM32F405RG target using the frozen pin
-  allocation in `docs/HAT_REVD_PIN_AND_SUPPORT_CONTRACT.md`. Rev-D hardware is
-  not available; this build does not validate electrical behavior or imply
-  bench readiness.
+  allocation in `docs/HAT_REVD_PIN_AND_SUPPORT_CONTRACT.md`. The assembled
+  Rev-D hardware is now available, but this application has known pin-map
+  conflicts and has not been flashed or validated on it.
 
 Board-specific GPIO and UART assignments are held in `src/board_pins_*.h`.
 The F103 assignments follow `docs/STM32_BLUEPILL_PIN_TABLE.md`; the F405
@@ -14,6 +14,26 @@ assignments follow the Rev-D pin/support contract. The F405 environment
 enables USB CDC on OTG FS PA11/PA12 with PA9 VBUS sensing, USART1 debug on
 PB6/PB7, USART3 UDI on PB10/PB11, and UART4 for C3 on PC10/PC11. This build
 configuration is not evidence that those interfaces are routed or bench-tested.
+
+## Rev-D isolated bench diagnostics
+
+The three independent projects below are narrow test images, not the main
+`f405rg` application. Each uses ST-Link, PlatformIO `ststm32@19.7.0`, and
+Adafruit NeoPixel `1.12.3`; USB projects use native CDC at 115200 baud.
+Build from the repository root with, for example,
+`pio run -d stm32-bluepill-bringup\revd_i2c_test_project`.
+Upload only after reviewing the connected hardware and power state.
+
+| Project | Behavior |
+|---|---|
+| `revd_led_test_project` | Blinks two low-brightness WS2812B pixels on PB12. |
+| `revd_usb_test_project` | Blinks the pixels and sends a USB CDC heartbeat and serial echo. |
+| `revd_i2c_test_project` | Blinks the pixels, reads the AHT20 on PB8/PB9 at 100 kHz, and periodically probes addresses `0x40`, `0x41`, and `0x58`. It can initialize the AHT20 if uncalibrated; it sends no INA3221 or AW9523 register commands and does not initialize rail-control outputs. |
+
+The last flashed image was the I2C diagnostic. Its ACKs alone do not prove
+device identity, readings, output states, or electrical margins. See the
+[bench record](../docs/FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-initial-bench-record)
+for observations and open gates.
 
 ## Rev-C F103 Blue Pill bring-up (First Flash)
 
