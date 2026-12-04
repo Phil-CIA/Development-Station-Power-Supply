@@ -54,6 +54,22 @@ or a working Rev-D telemetry round trip. Acknowledgements alone are not proof
 of measured rail state. Any future hardware change belongs in a separate
 reviewed hardware PR with corresponding interface documentation.
 
+### Rev-D UART source discrepancy: resolve before wiring
+
+The preserved `DSP-Regulator-HAT-Rev_D_My_Edits.kicad_pcb` associates
+U1 PB10 with `DISP_UART_RX` and PB11 with `DISP_UART_TX`; its series-resistor
+net associations lead respectively toward J9 pads 4 and 3. The embedded F405
+symbol in the matching `.kicad_sch` lists PB10 as an alternate USART3 TX and
+PB11 as an alternate USART3 RX, consistent with the F405 firmware pin header.
+This conflicts with the older host-direction net names and J21 convention.
+
+These are source associations, not proof of physical continuity, completed
+routing, connector orientation, or the installed board's identity. Confirm
+the current schematic and PCB against the assembled board and obtain
+power-off continuity evidence before deciding the cable pinout. Independently
+confirm J9 power/ground and the actual CrowPanel revision, switch and pinout;
+do not assume a straight-through cable.
+
 ## Bucket status
 
 Legend: ⬜ not started · 🟡 in progress · 🟢 merged · 🔴 blocked
