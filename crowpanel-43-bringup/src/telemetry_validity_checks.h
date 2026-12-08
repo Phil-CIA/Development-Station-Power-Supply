@@ -1,0 +1,79 @@
+#pragma once
+
+// Build-time checks for telemetry_validity.h. A failing check breaks the firmware build,
+// following ilim_core_checks.h (no host test framework for the CrowPanel target).
+
+#include "telemetry_validity.h"
+
+namespace telemetry_validity {
+namespace checks {
+
+constexpr bool streq(const char* a, const char* b) {
+  size_t i = 0;
+  for (; a[i] != '\0' && b[i] != '\0'; ++i) {
+    if (a[i] != b[i]) return false;
+  }
+  return a[i] == b[i];
+}
+
+constexpr bool temp(bool have_state, uint8_t c, const char* want, size_t len = 24) {
+  char b[24] = {};
+  formatUnitTemp(b, len, have_state, c);
+  return streq(b, want);
+}
+
+// Sentinels match the STM32 encoder (telemetry_encode.h).
+static_assert(!voltageValid(0xFFFFu) && voltageValid(0xFFFEu) && voltageValid(0u), "voltage sentinel");
+static_assert(!currentValid(static_cast<int16_t>(0x8000)) && currentValid(-32767) && currentValid(0),
+              "current sentinel");
+static_assert(!tempValid(0xFFu) && tempValid(125u) && tempValid(0u), "temperature sentinel");
+
+// A sensor failure is distinct from a missing frame field and never shown as a reading.
+static_assert(classifyRail(false, 5000, 100) == RailReading::Absent, "no frame field");
+static_assert(classifyRail(true, 5000, 100) == RailReading::Valid, "real reading");
+static_assert(classifyRail(true, 0, 0) == RailReading::Valid, "0 V / 0 mA is a real reading");
+static_assert(classifyRail(true, kVoltageUnavailable, kCurrentUnavailable) == RailReading::SensorUnavailable,
+              "INA3221 read failed");
+static_assert(classifyRail(true, 5000, kCurrentUnavailable) == RailReading::SensorUnavailable,
+              "current out of range");
+static_assert(classifyRail(true, kVoltageUnavailable, 0) == RailReading::SensorUnavailable,
+              "voltage unavailable");
+
+// Missing AHT20 shows N/A, not a temperature.
+static_assert(temp(false, 31, "UNIT TEMP -- C"), "no frame yet");
+static_assert(temp(true, kTempUnavailable, "UNIT TEMP N/A"), "sensor unavailable");
+static_assert(temp(true, 31, "UNIT TEMP 31 C"), "two digits");
+static_assert(temp(true, 0, "UNIT TEMP 0 C"), "zero");
+static_assert(temp(true, 125, "UNIT TEMP 125 C"), "three digits");
+static_assert(temp(true, 125, "UNIT TEMP 1", 12), "truncates to the buffer");
+
+// Trend min/max skips unavailable samples.
+constexpr Range voltages() {
+  Range r = {};
+  rangeAddVoltage(r, kVoltageUnavailable);
+  rangeAddVoltage(r, 5010);
+  rangeAddVoltage(r, kVoltageUnavailable);
+  rangeAddVoltage(r, 4990);
+  return r;
+}
+static_assert(voltages().has && voltages().lo == 4990 && voltages().hi == 5010, "voltage range");
+
+constexpr Range currents() {
+  Range r = {};
+  rangeAddCurrent(r, kCurrentUnavailable);
+  rangeAddCurrent(r, -5);
+  rangeAddCurrent(r, 120);
+  return r;
+}
+static_assert(currents().has && currents().lo == -5 && currents().hi == 120, "current range");
+
+constexpr bool onlyInvalid() {
+  Range r = {};
+  rangeAddVoltage(r, kVoltageUnavailable);
+  rangeAddCurrent(r, kCurrentUnavailable);
+  return !r.has;
+}
+static_assert(onlyInvalid(), "all-unavailable window has no range");
+
+}  // namespace checks
+}  // namespace telemetry_validity

@@ -151,7 +151,10 @@ authorize protection testing, overloads, or persistent calibration changes.
 - The CrowPanel parses the transmitted integer-mA fields and displays them to
   0.001A precision. It receives the controller's calibrated/rounded frame
   values, not raw INA data, and does not show the calibration coefficients.
-  If an INA read fails, the controller currently publishes fallback values
+  If an INA read fails, the controller now publishes the unavailable sentinels
+  (0xFFFF mV, -32768 mA; see the Telemetry validity contract in
+  `docs/FIRMWARE_DEVELOPMENT_PLAN.md`) and the CrowPanel shows `SENSOR N/A`.
+  Firmware older than the truthful-telemetry change published fallback values
   (500mA for CH1, 320mA for CH2); do not treat those as measurements.
 - The operator clarified that #63's loaded readings were incidental, not a
   controlled current-accuracy test. A later reported 10.68Ω cold resistance

@@ -16,9 +16,10 @@ validate telemetry, independent rail control, protection, or
 electrical/fabrication readiness. Keep remaining implementation and bench
 gates under issue #126.
 
-The startup/pin-alignment step is complete for this PR. The next firmware
-stage is telemetry work, tracked separately; do not begin that implementation
-as part of this closeout. Do not return to bench-validating the compact F103
+The startup/pin-alignment step is complete (#135, squash-merged as `0da90f1`).
+The current firmware stage is truthful telemetry on `firmware/truthful-telemetry`
+(see "Telemetry validity contract" below); per-channel OUTPUT and UI changes
+remain for a later scoped PR. Do not return to bench-validating the compact F103
 image or optimizing F103 flash usage for future features. The F103 compact and
 full-bench profiles remain build-verified reference configurations.
 
@@ -267,6 +268,77 @@ Open items before later PRs:
   persisting `d9_path_enabled`.
 - PB12 (WS2812B DIN) is left at its reset state (floating input); decide
   whether to hold it low or drive D12/D13 deliberately.
+
+#### Software OUTPUT OFF restored (2026-12-08 09:17)
+
+Before further bench work, software OUTPUT OFF was restored from the CrowPanel
+console on COM6 (`UDI_OUTPUT OFF`, then `SCREEN SETUP`). No `OUTPUT ON` was sent
+and nothing was flashed.
+
+- CrowPanel log: `ACK UDI_OUTPUT OFF` and `udi evt: OUTPUT OFF`, then the Setup
+  refresh `udi ack: ILIM CH1 2500` / `ILIM CH2 1500`. No `udi ack: OUTPUT OFF`
+  line was captured in the window.
+- STM32 RAM over ST-Link (no halt, DHCSR `0x01010001` running):
+  `g_output_enabled = 0`, `g_config.d9_path_enabled = 0`.
+- Telemetry afterwards: `st=0x30 pf=0x50`, rails 0–8 mV, 0 frame errors.
+- The `0x002000` saved record was not read back.
+
+Evidence: `_bench-evidence\DSPS-f405-20261208T0917-output-off\`
+(`restore_output_off_crowpanel.log`, `restore_output_off_openocd_ram.log`,
+`SHA256SUMS.txt`), outside the repository. The earlier preservation folders
+were not modified.
+
+### Telemetry validity contract (`firmware/truthful-telemetry`)
+
+The STM32 no longer publishes made-up readings. Before this change, a failed
+INA3221 read sent 5.000 V / 500 mA (CH1) and 3.300 V / 320 mA (CH2). A missing
+AHT20 sample sent 31 C, and a failed periodic AHT20 read kept the old sample
+forever. CV, OVP, thermal-warning and OTP bits were then derived from those
+substitutes.
+
+The 17-byte `'T'` frame, `LEN`, CRC8, the 500 ms cadence and the UART mapping are
+unchanged. Unavailable values use in-band sentinels in the existing fields:
+
+| Field | Unavailable | Valid range sent |
+| --- | --- | --- |
+| `v5_mV`, `v3v3_mV` (u16) | `0xFFFF` | 0–65534 (negative calibrated values read 0) |
+| `i5_mA`, `i3v3_mA` (i16) | `-32768` (`0x8000`) | -32767–32767; out of range or NaN is unavailable, not clamped |
+| `temp_C` (u8) | `0xFF` | 0–125; AHT20 sample older than 125 s is unavailable |
+
+Derived bits require real readings: CH1/CH2 enabled and OVP need a valid
+voltage, CV needs a valid current, and thermal-warning and OTP need a valid
+temperature. A missing sensor never asserts them. OCP still comes from the
+fault-sum path and is unchanged. Output control and ILIM behaviour are unchanged.
+
+Sources: `stm32-bluepill-bringup/src/telemetry_encode.h` (encoder) and
+`crowpanel-43-bringup/src/telemetry_validity.h` (decoder); the two must match.
+
+CrowPanel display:
+
+- A rail with an unavailable V or I shows `---` and the status `SENSOR N/A`.
+  This is distinct from `NO DATA` (no frame field) and `STALE` (no new frames).
+  TRIP still takes priority.
+- The top bar shows `UNIT TEMP N/A`.
+- Trend charts, window min/max and the Settings DataSet window skip unavailable
+  samples or show gaps.
+- `LOG_DUMP_CSV` leaves both cells of an unavailable pair empty.
+  `tools/dump_log_csv.py` accepts empty pairs and rejects half-empty pairs.
+- The console `rx` line prints `N/A`.
+- Demo mode is unchanged and still labelled.
+
+Compatibility: CrowPanel firmware without this change would show sentinels as
+65.535 V / -32.768 A / 255 C rather than nominal-looking values. Flash both ends
+together.
+
+Tests:
+
+- `stm32-bluepill-bringup/test/test_telemetry_encode` (Unity, `pio test -e native`, run in CI).
+- `crowpanel-43-bringup/src/telemetry_validity_checks.h`: build-time `static_assert`s,
+  following `ilim_core_checks.h`.
+- `crowpanel-43-bringup/tools/tests` (CSV validator).
+
+Bench status: not flashed. Display of the unavailable states has not been
+observed on hardware.
 
 This was built by reading the actual firmware source in all four targets
 (not just the design docs), so the status column reflects what the code

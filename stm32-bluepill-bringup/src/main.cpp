@@ -6,6 +6,7 @@
 
 #include "aw_p10_heartbeat.h"
 #include "control_policy.h"
+#include "telemetry_encode.h"
 
 #if defined(FIRMWARE_BOARD_F405RG)
 #include "board_pins_f405rg.h"
@@ -236,6 +237,7 @@ struct IncomingRailSample {
 };
 
 Aht20Sample g_aht20 = {false, 0.0f, 0.0f, 0};
+uint32_t g_aht20_sample_ms = 0;
 IncomingRailSample g_incoming_rail = {false, 0.0f, 0.0f};
 PersistentConfigPayload g_config = {};
 
@@ -1212,6 +1214,7 @@ void handleCommand(const String& cmd_in) {
     Aht20Sample sample;
     if (readAht20Now(sample)) {
       g_aht20 = sample;
+      g_aht20_sample_ms = millis();
       char msg[96];
       int32_t t_whole = 0, t_frac = 0, h_whole = 0, h_frac = 0;
       formatAhtValues(g_aht20, t_whole, t_frac, h_whole, h_frac);
@@ -2799,6 +2802,7 @@ void setup() {
   Aht20Sample boot_sample;
   if (readAht20Now(boot_sample)) {
     g_aht20 = boot_sample;
+    g_aht20_sample_ms = millis();
     logConsole("aht20: startup probe PASS");
   } else {
     logConsole("aht20: startup probe HOLD");
@@ -2858,26 +2862,17 @@ void loop() {
   if (now - lastTelemetryMs >= TELEMETRY_PERIOD_MS) {
     lastTelemetryMs = now;
 
-    // Publish live telemetry from INA3221 rails when available.
+    // Publish live telemetry from INA3221 rails. Missing readings are sent as the
+    // telemetry_encode sentinels; no substitute values are published.
     Ina3221Reading ina_5v = {};
     Ina3221Reading ina_3v3 = {};
     const bool ok_5v = readIna3221(INA3221_ADDR_5V, ina_5v);
     const bool ok_3v3 = readIna3221(INA3221_ADDR_3V3, ina_3v3);
 
-    const auto clampU16 = [](float value, uint16_t fallback) -> uint16_t {
-      if (value < 0.0f) return fallback;
-      if (value > 65535.0f) return 65535;
-      return static_cast<uint16_t>(value + 0.5f);
-    };
-    const auto clampI16 = [](float value, int16_t fallback) -> int16_t {
-      if (value < -32768.0f || value > 32767.0f) return fallback;
-      return static_cast<int16_t>(value + (value >= 0.0f ? 0.5f : -0.5f));
-    };
-
-    float v5_bus = 5.0f;
-    float i5_bus = 500.0f;
-    float v3v3_bus = 3.3f;
-    float i3v3_bus = 320.0f;
+    float v5_bus = 0.0f;
+    float i5_bus = 0.0f;
+    float v3v3_bus = 0.0f;
+    float i3v3_bus = 0.0f;
     if (ok_5v) {
       const RailCalibrationConfig& cal = calibrationForRail(INA3221_ADDR_5V);
       v5_bus = applyVoltageCalibration(ina_5v.channel[0].bus_V, cal);
@@ -2889,31 +2884,31 @@ void loop() {
       i3v3_bus = applyCurrentCalibration(ina_3v3.channel[0].current_mA, cal);
     }
 
-    const uint16_t v5_mV = clampU16(v5_bus * 1000.0f, 5000);
-    const int16_t i5_mA = clampI16(i5_bus, 500);
-    const uint16_t v3v3_mV = clampU16(v3v3_bus * 1000.0f, 3300);
-    const int16_t i3v3_mA = clampI16(i3v3_bus, 320);
-    const uint8_t temp_C = g_aht20.valid
-        ? static_cast<uint8_t>(constrain(static_cast<int>(g_aht20.temp_C + 0.5f), 0, 125))
-        : 31;
-    const bool ch1_enabled = g_output_enabled && ok_5v && (v5_mV >= CH1_ENABLED_MIN_MV);
-    const bool ch2_enabled = g_output_enabled && ok_3v3 &&
+    using namespace telemetry_encode;
+    const uint16_t v5_mV = encodeVoltageMv(ok_5v, v5_bus);
+    const int16_t i5_mA = encodeCurrentMa(ok_5v, i5_bus);
+    const uint16_t v3v3_mV = encodeVoltageMv(ok_3v3, v3v3_bus);
+    const int16_t i3v3_mA = encodeCurrentMa(ok_3v3, i3v3_bus);
+    const bool aht_fresh = sampleFresh(g_aht20.valid, g_aht20_sample_ms, now, kAhtMaxSampleAgeMs);
+    const uint8_t temp_C = encodeTempC(aht_fresh, g_aht20.temp_C);
+    const bool ch1_enabled = g_output_enabled && atOrAboveMv(v5_mV, CH1_ENABLED_MIN_MV);
+    const bool ch2_enabled = g_output_enabled &&
                              (!is3v3PathStateKnown() || is3v3PathEnabled()) &&
-                             (v3v3_mV >= CH2_ENABLED_MIN_MV);
-    const bool ch1_cc = static_cast<uint16_t>(abs(i5_mA)) >= g_current_limit_ch1_mA;
-    const bool ch2_cc = static_cast<uint16_t>(abs(i3v3_mA)) >= g_current_limit_ch2_mA;
-    const bool thermal_warn = temp_C >= THERMAL_WARN_THRESHOLD_C;
-    const bool ch1_ovp = ok_5v && (v5_mV >= CH1_OVP_THRESHOLD_MV);
-    const bool ch2_ovp = ok_3v3 && (v3v3_mV >= CH2_OVP_THRESHOLD_MV);
-    const bool otp_trip = temp_C >= OTP_THRESHOLD_C;
+                             atOrAboveMv(v3v3_mV, CH2_ENABLED_MIN_MV);
+    const bool ch1_cv = cvMode(i5_mA, g_current_limit_ch1_mA);
+    const bool ch2_cv = cvMode(i3v3_mA, g_current_limit_ch2_mA);
+    const bool thermal_warn = atOrAboveC(temp_C, THERMAL_WARN_THRESHOLD_C);
+    const bool ch1_ovp = atOrAboveMv(v5_mV, CH1_OVP_THRESHOLD_MV);
+    const bool ch2_ovp = atOrAboveMv(v3v3_mV, CH2_OVP_THRESHOLD_MV);
+    const bool otp_trip = atOrAboveC(temp_C, OTP_THRESHOLD_C);
     const bool ocp_observable = (PIN_FAULT_CRITICAL_SUM >= 0) || g_fault_sum_valid;
     const bool ocp_sum_trip = ocp_observable && isFaultCriticalActive();
 
     uint8_t status = 0x00;
     status |= ch1_enabled ? STATUS_CH1_ENABLED_MASK : 0x00u;
     status |= ch2_enabled ? STATUS_CH2_ENABLED_MASK : 0x00u;
-    status |= (!ch1_cc) ? STATUS_CH1_CV_MASK : 0x00u;
-    status |= (!ch2_cc) ? STATUS_CH2_CV_MASK : 0x00u;
+    status |= ch1_cv ? STATUS_CH1_CV_MASK : 0x00u;
+    status |= ch2_cv ? STATUS_CH2_CV_MASK : 0x00u;
     status |= thermal_warn ? STATUS_THERMAL_WARN_MASK : 0x00u;
 
     uint8_t protection_flags = 0x00;
@@ -2936,6 +2931,7 @@ void loop() {
     Aht20Sample periodic_sample;
     if (readAht20Now(periodic_sample)) {
       g_aht20 = periodic_sample;
+      g_aht20_sample_ms = millis();
     }
     refreshIncomingRailSample();
     logHealthSummary();

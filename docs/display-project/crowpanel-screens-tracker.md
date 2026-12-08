@@ -486,10 +486,12 @@ not yet reviewed):**
 
 **Known limitations (not fixed here, by scope):**
 
-- The STM32 telemetry frame cannot flag a failed INA3221/AHT20 read: on a
-  failed read it substitutes 5.000 V / 0.500 A (CH1), 3.300 V / 0.320 A (CH2),
-  and 31 C, which the display cannot distinguish from real values. This needs
-  a protocol/STM32 change and belongs with #77.
+- Superseded by the truthful-telemetry change (`firmware/truthful-telemetry`):
+  the STM32 no longer substitutes 5.000 V / 0.500 A, 3.300 V / 0.320 A or
+  31 C on a failed INA3221/AHT20 read. It sends the in-band sentinels
+  documented in `docs/FIRMWARE_DEVELOPMENT_PLAN.md` (Telemetry validity
+  contract), and the display shows `SENSOR N/A`, `UNIT TEMP N/A` and chart
+  gaps instead of values.
 - The display keeps only the last ACK/ERR/EVT line, so back-to-back replies
   can overwrite each other; the dashboard therefore requests one missing limit
   at a time. Setup's three-command burst on entry has the same exposure.

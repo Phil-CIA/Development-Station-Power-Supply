@@ -78,10 +78,6 @@ def validate_csv_lines(lines):
             idx = int(cells[0])
             t_ms = int(cells[1])
             int(cells[2])  # seq
-            int(cells[3])  # v12_mV
-            float(cells[4])  # v12_V
-            int(cells[5])  # i12_mA
-            float(cells[6])  # i12_A
             int(cells[7])  # rx_count
             int(cells[8])  # err_count
             int(cells[9])  # uart_frames
@@ -132,6 +128,10 @@ def validate_csv_lines(lines):
                 "no CSV file was written."
             )
 
+        # v12 / i12 pairs: both numeric, or both empty when the host reported unavailable.
+        for start in (3, 5):
+            _validate_measurement_pair(cells, start, row_no)
+
         ch2_cells = cells[10:14]
         if has_ch2 == 0 and any(cell != "" for cell in ch2_cells):
             raise RuntimeError(
@@ -139,16 +139,27 @@ def validate_csv_lines(lines):
                 "no CSV file was written."
             )
         if has_ch2 == 1:
-            try:
-                int(cells[10])
-                float(cells[11])
-                int(cells[12])
-                float(cells[13])
-            except ValueError as exc:
-                raise RuntimeError(
-                    f"Malformed row {row_no}: has_ch2=1 requires numeric CH2 fields; "
-                    "no CSV file was written."
-                ) from exc
+            for start in (10, 12):
+                _validate_measurement_pair(cells, start, row_no)
+
+
+def _validate_measurement_pair(cells, start, row_no):
+    """Checks an integer milli-unit cell and its float base-unit cell.
+
+    Both cells are empty when the STM32 reported the reading unavailable; a pair
+    with only one cell empty, or non-numeric content, is malformed.
+    """
+    milli, base = cells[start], cells[start + 1]
+    if milli == "" and base == "":
+        return
+    try:
+        int(milli)
+        float(base)
+    except ValueError as exc:
+        raise RuntimeError(
+            f"Malformed row {row_no}: measurement fields must both be numeric or both "
+            "empty (unavailable); no CSV file was written."
+        ) from exc
 
 
 def capture_csv(port, command, timeout_seconds, startup_delay):
