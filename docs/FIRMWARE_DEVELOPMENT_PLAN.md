@@ -177,8 +177,9 @@ Image: `f405rg` from `23c5577` (firmware at `a3e212d`), `firmware.bin`
 Flashed over ST-Link V2 (V2J37S7) with OpenOCD 0.12.0 (xPack, PlatformIO
 `tool-openocd` 3.1200.0) using `program <bin> 0x08000000 verify reset exit`:
 `Verified OK`. An independent ST-Link readback of the first 66,540 B gave the
-same SHA-256. Not exercised: `OUTPUT ON`, `D9ON`, `AWHB`, `D9FLASH`, forced
-faults, wiring changes, or CrowPanel flashing.
+same SHA-256. The agent did not run `OUTPUT ON`, `D9ON`, `AWHB`, `D9FLASH`,
+forced faults, wiring changes, or CrowPanel flashing (see the operator
+`OUTPUT ON` note below).
 
 Before flashing (preserved outside the repo, folder
 `_preservation/DSPS-f405-preflash-20261208T0800`):
@@ -202,7 +203,7 @@ Results:
 | Native USB | Re-enumerated as `0483:5740` (same serial). Observed: a session opened with DTR low got no output, even for `HELP`; a session with DTR asserted got replies to every command. |
 | Boot log | Startup lines were printed before the host could open the port and were not captured. Boot results were instead read from RAM over ST-Link: flash test PASS (1 run); config recovery OK with no defaults written (`0x002000` not rewritten); AW9523 initialised; `g_output_enabled=0`. |
 | Console (read-only) | `CFGSHOW`: `d9=OFF`, 5V/3V3 gain 1.0 / offset 0. `DIAG`: `diag:fault-awint`, `st f=PASS aw=PASS aht=PASS Vin=11.31 Iin=124.44`. `AWPROBE`: ACK at 0x58. |
-| Software state | CrowPanel Setup refresh: `ACK:OUTPUT OFF`, `ACK:ILIM CH1 2500`, `ACK:ILIM CH2 1500` (RAM defaults). `GET STATE`/`GET CFGREC` are not sent by the CrowPanel application and were not exercised. |
+| Software state | CrowPanel Setup refresh (08:35): `ACK:OUTPUT OFF`, `ACK:ILIM CH1 2500`, `ACK:ILIM CH2 1500` (RAM defaults). `GET STATE`/`GET CFGREC` (08:54, after the operator's `OUTPUT ON`, see below): `ACK:STATE O=ON D9=ON CH2=NA F=TRIP` and `ACK:CFGREC R=O D=0 S=0`. These replies show config load OK, with no defaults and nothing saved at boot. |
 | AW9523 register readback | `QSTATE`: `p0=0x00 c0=0xC0`, so P0.0 (CH1/Q3) and P0.5 (CH2/Q9) are outputs driven low; P0.6/P0.7 are inputs. P1.0 (indicator) has no read-only command and was not verified. |
 | Measured channel state | INA3221 only (no meter): `INADIAG` 5V and 3V3 rail bus 0.000 V; telemetry V5/V3 0–8 mV. U2/U4 `~ON/OFF` gate levels were not measured. |
 | CrowPanel UART | 13 frames in about 6.5 s (500 ms cadence), 0 frame errors, extended frames; `st=0x30` (both CV, neither enabled). CrowPanel firmware unchanged (`6ddbf19`, #134). |
@@ -215,6 +216,33 @@ P0.6/P0.7 read active. The new image sampled them once at boot and sent one
 routing artefact belongs with the INT-routing item below; no fault was forced
 or cleared.
 
+After the startup check (between 08:35 and 08:50), the operator
+intentionally sent `OUTPUT ON` twice from the CrowPanel UI; the agent did not
+send it. The USART3 RX ring held `CMD:OUTPUT ON\n` twice. Effects:
+
+- Software: `g_output_enabled=1` and RAM `d9_path_enabled=1`.
+- Saved config: `applyOutputCommand` calls `savePersistentConfig`, so the
+  `0x002000` record very likely now holds `d9=ON`. The sector was not read
+  back. On the next F405 boot, `BOOT_FORCES_OUTPUT_OFF` keeps outputs OFF.
+- Measured: rails unchanged (INA3221 V5/V3 0–8 mV, `st=0x30`, `pf=0x50`). On
+  Rev-D this path drives only the AW P1.0 indicator.
+
+The CrowPanel application never sends `GET STATE`/`GET CFGREC`, and its
+console has no raw passthrough. With operator approval, both requests were
+injected with OpenOCD:
+
+- The core was halted.
+- The script checked that the `SerialU3` RX ring was empty (`rx_head == rx_tail
+  == 0`) and that `g_udi_line_len == 0`.
+- It wrote `CMD:GET STATE\nCMD:GET CFGREC\n` (29 B) into `_rx_buffer`
+  (`0x20001318`), advanced `rx_head` (`0x2000140C`) to 29, and resumed.
+
+The unmodified `pollUdiCommands`/`handleUdiCommandLine` path consumed the bytes
+(`rx_tail` = 29) and the replies arrived on the CrowPanel console as
+`udi ack: ...`. Frames continued with 0 errors. Evidence:
+`postcheck_get_inject_openocd.log`, `inject_udi_get.tcl`,
+`postcheck_get_state_cfgrec_crowpanel.log`.
+
 Open items before later PRs:
 
 - The repo's Rev-C regulator schematic routes AW9523 `~INT` only to R43
@@ -224,7 +252,10 @@ Open items before later PRs:
 - AW9523 P1.0 drives a yellow indicator LED only (D15 in the repo schematic,
   called D9 in bench docs). CH2 is P0.5 → Q9 → U4 `~ON/OFF`. Per #128, CH2
   control must not call `setD9PathEnabled`; the indicator needs its own owner
-  in the per-channel OUTPUT PR.
+  in the per-channel OUTPUT PR. Operator intent (2026-12-08): D9 is only a
+  heartbeat LED, a visual comms indicator for the main board. It is not an
+  output-state indicator, so `OUTPUT ON/OFF` should stop driving it and stop
+  persisting `d9_path_enabled`.
 - PB12 (WS2812B DIN) is left at its reset state (floating input); decide
   whether to hold it low or drive D12/D13 deliberately.
 
