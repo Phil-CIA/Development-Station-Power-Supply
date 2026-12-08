@@ -4,10 +4,19 @@
 #include <string.h>
 #include <Adafruit_AW9523.h>
 
+#include "control_policy.h"
+
 #if defined(FIRMWARE_BOARD_F405RG)
 #include "board_pins_f405rg.h"
 #else
 #include "board_pins_f103c8.h"
+#endif
+
+// Rev-D F405 starts with outputs OFF regardless of saved config; F103 restores the saved state.
+#if defined(FIRMWARE_BOARD_F405RG)
+static constexpr bool BOOT_FORCES_OUTPUT_OFF = true;
+#else
+static constexpr bool BOOT_FORCES_OUTPUT_OFF = false;
 #endif
 
 // F103 keeps one core-owned USART1 console; F405 retains its separate debug UART.
@@ -235,8 +244,8 @@ bool readIna3221(uint8_t address, Ina3221Reading& out, bool configure = true);
 bool refreshIncomingRailSample();
 void runShiftRegisterSelfTest();
 void logHealthSummary();
-void flashD9Led(uint8_t blinks, uint16_t on_ms, uint16_t off_ms);
-void setD9PathEnabled(bool enabled);
+bool flashD9Led(uint8_t blinks, uint16_t on_ms, uint16_t off_ms);
+bool setD9PathEnabled(bool enabled);
 void resetPersistentConfigDefaults();
 bool savePersistentConfig(bool verbose);
 bool loadPersistentConfig(bool verbose);
@@ -245,9 +254,10 @@ char configRecoveryReasonCode(ConfigRecoveryReason reason);
 void initPersistentConfigAtBoot();
 void printPersistentConfig();
 void pollUdiCommands();
-void setRangePairEnabled(uint8_t bit, const char* label, bool enabled);
-void setQ3OnlyEnabled(bool enabled);
-void setQ9OnlyEnabled(bool enabled);
+bool setRangePairEnabled(uint8_t bit, const char* label, bool enabled);
+bool setQ3OnlyEnabled(bool enabled);
+bool setQ9OnlyEnabled(bool enabled);
+bool applyOutputCommand(bool enabled);
 void setAwP0GatePathEnabled(uint8_t mask, uint8_t pin, const char* label, bool enabled);
 void setQ1PathEnabled(bool enabled);
 void setQ2PathEnabled(bool enabled);
@@ -267,6 +277,8 @@ void logAwP0MaskElectricalState(const char* tag, uint8_t mask, bool expected_hig
 void aw95xxBootInit();
 const char* awBootStateString();
 bool is3v3PathEnabled();
+bool is3v3PathStateKnown();
+bool hasShiftRegisterLatchPin();
 bool isFaultCriticalActive();
 void onAw9523Interrupt();
 void serviceAw9523FaultPath();
@@ -1045,20 +1057,20 @@ void handleUdiCommandLine(const String& line_in) {
   }
 
   if (cmd == "OUTPUT ON") {
-    g_output_enabled = true;
-    setD9PathEnabled(true);
-    g_config.d9_path_enabled = 1;
-    savePersistentConfig(false);
+    if (!applyOutputCommand(true)) {
+      sendUdiErr("OUTPUT ON backend fail");
+      return;
+    }
     sendUdiAck("OUTPUT ON");
     sendUdiEvt("OUTPUT ON");
     return;
   }
 
   if (cmd == "OUTPUT OFF") {
-    g_output_enabled = false;
-    setD9PathEnabled(false);
-    g_config.d9_path_enabled = 0;
-    savePersistentConfig(false);
+    if (!applyOutputCommand(false)) {
+      sendUdiErr("OUTPUT OFF backend fail");
+      return;
+    }
     sendUdiAck("OUTPUT OFF");
     sendUdiEvt("OUTPUT OFF");
     return;
@@ -1080,7 +1092,7 @@ void handleUdiCommandLine(const String& line_in) {
              "STATE O=%s D9=%s CH2=%s F=%s",
              g_output_enabled ? "ON" : "OFF",
              (g_config.d9_path_enabled != 0) ? "ON" : "OFF",
-             is3v3PathEnabled() ? "ON" : "OFF",
+             is3v3PathStateKnown() ? (is3v3PathEnabled() ? "ON" : "OFF") : "NA",
              fault_state);
     sendUdiAck(ack_msg);
     return;
@@ -1249,24 +1261,22 @@ void handleCommand(const String& cmd_in) {
   }
 
   if (cmd == "D9FLASH") {
-    flashD9Led(8, 1000, 1000);
+    (void)flashD9Led(8, 1000, 1000);
     return;
   }
 #endif
 
   if (cmd == "D9ON") {
-    g_output_enabled = true;
-    setD9PathEnabled(true);
-    g_config.d9_path_enabled = 1;
-    savePersistentConfig(false);
+    if (!applyOutputCommand(true)) {
+      logConsole("d9on: FAIL output backend unavailable; state unchanged");
+    }
     return;
   }
 
   if (cmd == "D9OFF") {
-    g_output_enabled = false;
-    setD9PathEnabled(false);
-    g_config.d9_path_enabled = 0;
-    savePersistentConfig(false);
+    if (!applyOutputCommand(false)) {
+      logConsole("d9off: FAIL output backend write; software state set OFF");
+    }
     return;
   }
 
@@ -1684,10 +1694,10 @@ bool hasShiftRegisterLatchPin() {
   return PIN_SR_LATCH >= 0;
 }
 
-void srShiftOut16(uint16_t value) {
-  g_sr_state = value;
-  if (!hasShiftRegisterLatchPin()) {
-    return;
+bool srShiftOut16(uint16_t value) {
+  if (!control_policy::srCommitState(PIN_SR_LATCH, value, g_sr_state)) {
+    logConsole("sr: no latch pin on this board; write rejected");
+    return false;
   }
   const uint8_t sr_latch_pin = static_cast<uint8_t>(PIN_SR_LATCH);
   digitalWrite(sr_latch_pin, LOW);
@@ -1696,15 +1706,20 @@ void srShiftOut16(uint16_t value) {
   digitalWrite(sr_latch_pin, HIGH);
   delayMicroseconds(2);
   digitalWrite(sr_latch_pin, LOW);
+  return true;
 }
 
-void flashD9Led(uint8_t blinks, uint16_t on_ms, uint16_t off_ms) {
+bool flashD9Led(uint8_t blinks, uint16_t on_ms, uint16_t off_ms) {
   if (i2cPing(AW95XX_ADDR_ACTIVE)) {
     logConsole("d9: using aw95xx P1.0 backend");
     runAwP10Heartbeat(blinks, on_ms, off_ms);
-    return;
+    return true;
   }
 
+  if (!hasShiftRegisterLatchPin()) {
+    logConsole("d9: FAIL aw95xx unavailable and no SR fallback");
+    return false;
+  }
   logConsole("d9: using SR fallback backend");
   const uint16_t mask = static_cast<uint16_t>((1u << SR_BIT_3V3_HI) | (1u << SR_BIT_3V3_LO));
   const uint16_t saved = g_sr_state;
@@ -1730,44 +1745,64 @@ void flashD9Led(uint8_t blinks, uint16_t on_ms, uint16_t off_ms) {
 
   srShiftOut16(saved);
   logConsole("d9: flash sequence complete");
+  return true;
 }
 
-void setD9PathEnabled(bool enabled) {
+bool setD9PathEnabled(bool enabled) {
   if (i2cPing(AW95XX_ADDR_ACTIVE)) {
     uint8_t saved_cfg = 0;
     uint8_t saved_out = 0;
     (void)saved_out;
     if (!aw95xxSetP10OutputMode(saved_cfg, saved_out)) {
       logConsole("aw95xx: failed to set P1.0 output mode");
-      return;
+      return false;
     }
     if (aw95xxWriteP10(enabled)) {
       logConsole(enabled ? "d9: aw95xx P1.0 forced ON" : "d9: aw95xx P1.0 forced OFF");
-    } else {
-      logConsole(enabled ? "d9: aw95xx P1.0 ON write failed" : "d9: aw95xx P1.0 OFF write failed");
+      return true;
     }
-    return;
+    logConsole(enabled ? "d9: aw95xx P1.0 ON write failed" : "d9: aw95xx P1.0 OFF write failed");
+    return false;
   }
 
+  if (!hasShiftRegisterLatchPin()) {
+    logConsole("d9: FAIL aw95xx unavailable and no SR fallback");
+    return false;
+  }
   logConsole("d9: aw95xx unavailable, using SR fallback backend");
   const uint16_t mask = static_cast<uint16_t>((1u << SR_BIT_3V3_HI) | (1u << SR_BIT_3V3_LO));
   // PMOS high-side behavior on this path: gate-low enables, gate-high disables.
   const uint16_t on_state = static_cast<uint16_t>(g_sr_state & ~mask);
   const uint16_t off_state = static_cast<uint16_t>(g_sr_state | mask);
 
+  bool ok = false;
   if (enabled) {
     // Force a visible transition on the gate even if the path was already on.
-    srShiftOut16(off_state);
+    ok = srShiftOut16(off_state);
     delay(20);
-    srShiftOut16(on_state);
+    ok = srShiftOut16(on_state) && ok;
   } else {
-    srShiftOut16(off_state);
+    ok = srShiftOut16(off_state);
   }
 
   logConsole(enabled ? "d9: path forced ON" : "d9: path forced OFF");
+  return ok;
 }
 
-void setRangePairEnabled(uint8_t bit, const char* label, bool enabled) {
+// Shared by CMD:OUTPUT and console D9ON/D9OFF. Software state and saved config
+// change only when the backend write succeeds, except that a failed OFF still
+// records OFF so the firmware never reports or restores ON after an OFF request.
+bool applyOutputCommand(bool enabled) {
+  const bool backend_ok = setD9PathEnabled(enabled);
+  const bool applied = control_policy::applyOutputRequest(enabled, backend_ok, g_output_enabled);
+  if (applied || !enabled) {
+    g_config.d9_path_enabled = enabled ? 1 : 0;
+    savePersistentConfig(false);
+  }
+  return applied;
+}
+
+bool setRangePairEnabled(uint8_t bit, const char* label, bool enabled) {
   uint8_t p0_mask = 0;
   const char* p0_desc = "";
   if (bit == SR_BIT_3V3_HI) {
@@ -1786,14 +1821,14 @@ void setRangePairEnabled(uint8_t bit, const char* label, bool enabled) {
   if (p0_mask != 0 && i2cPing(AW95XX_ADDR_ACTIVE)) {
     if (!aw95xxSetP0MaskOutputMode(p0_mask)) {
       logConsole("aw95xx: failed to set P0 pin output mode for range control");
-      return;
+      return false;
     }
 
     // EN nets are active-high on this Rev-C path.
     uint8_t p0_out_after = 0;
     if (!aw95xxWriteP0Mask(p0_mask, enabled, p0_out_after)) {
       logConsole("aw95xx: failed to write P0 pin for range control");
-      return;
+      return false;
     }
 
     char msg[128];
@@ -1805,14 +1840,19 @@ void setRangePairEnabled(uint8_t bit, const char* label, bool enabled) {
              p0_desc,
              static_cast<unsigned>(p0_out_after));
     logConsole(msg);
-    return;
+    return true;
   }
 
   // Fallback for legacy hardware paths that still use the shift-register chain.
   const uint16_t mask = static_cast<uint16_t>(1u << bit);
   const uint16_t on_state = static_cast<uint16_t>(g_sr_state & ~mask);
   const uint16_t off_state = static_cast<uint16_t>(g_sr_state | mask);
-  srShiftOut16(enabled ? on_state : off_state);
+  if (!srShiftOut16(enabled ? on_state : off_state)) {
+    char fail_msg[80];
+    snprintf(fail_msg, sizeof(fail_msg), "range: FAIL %s no aw95xx path and no SR fallback", label);
+    logConsole(fail_msg);
+    return false;
+  }
 
   char msg[112];
   snprintf(msg,
@@ -1824,19 +1864,20 @@ void setRangePairEnabled(uint8_t bit, const char* label, bool enabled) {
            static_cast<unsigned>((g_sr_state >> bit) & 0x1u),
            static_cast<unsigned>(g_sr_state));
   logConsole(msg);
+  return true;
 }
 
-void setQ3OnlyEnabled(bool enabled) {
+bool setQ3OnlyEnabled(bool enabled) {
   if (i2cPing(AW95XX_ADDR_ACTIVE)) {
     if (!aw95xxSetP0MaskOutputMode(AW95XX_P00_MASK)) {
       logConsole("aw95xx: failed to set P0.0 output mode for Q3-only control");
-      return;
+      return false;
     }
 
     uint8_t p0_out_after = 0;
     if (!aw95xxWriteP0Mask(AW95XX_P00_MASK, enabled, p0_out_after)) {
       logConsole("aw95xx: failed to write P0.0 for Q3-only control");
-      return;
+      return false;
     }
 
     char msg[120];
@@ -1847,24 +1888,24 @@ void setQ3OnlyEnabled(bool enabled) {
              static_cast<unsigned>(p0_out_after));
     logConsole(msg);
     logAwP0MaskElectricalState("Q3/P0.0", AW95XX_P00_MASK, enabled);
-    return;
+    return true;
   }
 
   logConsole("range: Q3-only fallback to combined Q3/Q9");
-  setRangePairEnabled(SR_BIT_3V3_HI, "Q3/Q9", enabled);
+  return setRangePairEnabled(SR_BIT_3V3_HI, "Q3/Q9", enabled);
 }
 
-void setQ9OnlyEnabled(bool enabled) {
+bool setQ9OnlyEnabled(bool enabled) {
   if (i2cPing(AW95XX_ADDR_ACTIVE)) {
     if (!aw95xxSetP0MaskOutputMode(AW95XX_P05_MASK)) {
       logConsole("aw95xx: failed to set P0.5 output mode for Q9-only control");
-      return;
+      return false;
     }
 
     uint8_t p0_out_after = 0;
     if (!aw95xxWriteP0Mask(AW95XX_P05_MASK, enabled, p0_out_after)) {
       logConsole("aw95xx: failed to write P0.5 for Q9-only control");
-      return;
+      return false;
     }
 
     char msg[120];
@@ -1875,11 +1916,11 @@ void setQ9OnlyEnabled(bool enabled) {
              static_cast<unsigned>(p0_out_after));
     logConsole(msg);
     logAwP0MaskElectricalState("Q9/P0.5", AW95XX_P05_MASK, enabled);
-    return;
+    return true;
   }
 
   logConsole("range: Q9-only fallback to combined Q3/Q9");
-  setRangePairEnabled(SR_BIT_3V3_HI, "Q3/Q9", enabled);
+  return setRangePairEnabled(SR_BIT_3V3_HI, "Q3/Q9", enabled);
 }
 
 void setAwP0GatePathEnabled(uint8_t mask, uint8_t pin, const char* label, bool enabled) {
@@ -2057,6 +2098,11 @@ void printRangePairStates() {
     return;
   }
 
+  if (!hasShiftRegisterLatchPin()) {
+    logConsole("range: FAIL aw95xx P0 readback unavailable and no SR on this board");
+    return;
+  }
+
   char msg[120];
   const unsigned q39_bit = static_cast<unsigned>((g_sr_state >> SR_BIT_3V3_HI) & 0x1u);
   const unsigned q28_bit = static_cast<unsigned>((g_sr_state >> SR_BIT_ADJ_LO) & 0x1u);
@@ -2089,32 +2135,32 @@ void captureRangeSequenceSnapshot(const char* step) {
 }
 
 void runRangePairSequence() {
+  struct Step {
+    uint8_t bit;
+    const char* label;
+    bool enabled;
+    const char* snapshot;
+  };
+  static const Step steps[] = {
+      {SR_BIT_3V3_HI, "Q3/Q9", false, "S1 Q39OFF"},
+      {SR_BIT_3V3_HI, "Q3/Q9", true, "S2 Q39ON"},
+      {SR_BIT_3V3_HI, "Q3/Q9", false, "S3 Q39OFF"},
+      {SR_BIT_ADJ_LO, "Q2/Q8", false, "S4 Q612OFF"},
+      {SR_BIT_ADJ_LO, "Q2/Q8", true, "S5 Q612ON"},
+      {SR_BIT_ADJ_LO, "Q2/Q8", false, "S6 Q612OFF"},
+  };
+
   logConsole("range seq: begin (Q3/Q9 then Q2/Q8)");
   captureRangeSequenceSnapshot("B0 baseline");
 
-  setRangePairEnabled(SR_BIT_3V3_HI, "Q3/Q9", false);
-  delay(40);
-  captureRangeSequenceSnapshot("S1 Q39OFF");
-
-  setRangePairEnabled(SR_BIT_3V3_HI, "Q3/Q9", true);
-  delay(40);
-  captureRangeSequenceSnapshot("S2 Q39ON");
-
-  setRangePairEnabled(SR_BIT_3V3_HI, "Q3/Q9", false);
-  delay(40);
-  captureRangeSequenceSnapshot("S3 Q39OFF");
-
-  setRangePairEnabled(SR_BIT_ADJ_LO, "Q2/Q8", false);
-  delay(40);
-  captureRangeSequenceSnapshot("S4 Q612OFF");
-
-  setRangePairEnabled(SR_BIT_ADJ_LO, "Q2/Q8", true);
-  delay(40);
-  captureRangeSequenceSnapshot("S5 Q612ON");
-
-  setRangePairEnabled(SR_BIT_ADJ_LO, "Q2/Q8", false);
-  delay(40);
-  captureRangeSequenceSnapshot("S6 Q612OFF");
+  for (size_t i = 0; i < sizeof(steps) / sizeof(steps[0]); i++) {
+    if (!setRangePairEnabled(steps[i].bit, steps[i].label, steps[i].enabled)) {
+      logConsole("range seq: ABORT control path unavailable");
+      return;
+    }
+    delay(40);
+    captureRangeSequenceSnapshot(steps[i].snapshot);
+  }
 
   logConsole("range seq: complete");
 }
@@ -2129,6 +2175,10 @@ void runShiftRegisterSelfTest() {
       0x0F00,
   };
 
+  if (!hasShiftRegisterLatchPin()) {
+    logConsole("sr: FAIL no shift-register latch pin on this board");
+    return;
+  }
   logConsole("sr: self-test begin (interface only)");
   for (size_t i = 0; i < sizeof(patterns) / sizeof(patterns[0]); i++) {
     srShiftOut16(patterns[i]);
@@ -2667,6 +2717,11 @@ bool is3v3PathEnabled() {
   return (g_sr_state & mask) == 0u;
 }
 
+// The SR cache only tracks CH2 on boards with a shift register (F103).
+bool is3v3PathStateKnown() {
+  return hasShiftRegisterLatchPin();
+}
+
 void setup() {
   // Keep control outputs inactive as early as possible.
   if (PIN_ISET_5V >= 0) {
@@ -2739,11 +2794,16 @@ void setup() {
   flash_test_passed = runFlashBringupTest();
   flash_test_runs = 1;
   initPersistentConfigAtBoot();
-  // Outputs always start OFF; a saved d9=ON is kept in flash but not re-applied at boot.
-  setD9PathEnabled(false);
-  g_output_enabled = false;
-  if (g_config.d9_path_enabled != 0) {
-    logConsole("output: boot default OFF (saved d9=ON not restored)");
+  {
+    const bool saved_on = (g_config.d9_path_enabled != 0);
+    const bool boot_on = control_policy::bootOutputEnabled(saved_on, BOOT_FORCES_OUTPUT_OFF);
+    if (!setD9PathEnabled(boot_on)) {
+      logConsole(boot_on ? "output: boot restore ON failed" : "output: boot OFF write failed");
+    }
+    g_output_enabled = boot_on;
+    if (BOOT_FORCES_OUTPUT_OFF && saved_on) {
+      logConsole("output: boot default OFF (saved d9=ON not restored)");
+    }
   }
   printPersistentConfig();
 
@@ -2848,7 +2908,9 @@ void loop() {
         ? static_cast<uint8_t>(constrain(static_cast<int>(g_aht20.temp_C + 0.5f), 0, 125))
         : 31;
     const bool ch1_enabled = g_output_enabled && ok_5v && (v5_mV >= CH1_ENABLED_MIN_MV);
-    const bool ch2_enabled = g_output_enabled && ok_3v3 && is3v3PathEnabled() && (v3v3_mV >= CH2_ENABLED_MIN_MV);
+    const bool ch2_enabled = g_output_enabled && ok_3v3 &&
+                             (!is3v3PathStateKnown() || is3v3PathEnabled()) &&
+                             (v3v3_mV >= CH2_ENABLED_MIN_MV);
     const bool ch1_cc = static_cast<uint16_t>(abs(i5_mA)) >= g_current_limit_ch1_mA;
     const bool ch2_cc = static_cast<uint16_t>(abs(i3v3_mA)) >= g_current_limit_ch2_mA;
     const bool thermal_warn = temp_C >= THERMAL_WARN_THRESHOLD_C;
