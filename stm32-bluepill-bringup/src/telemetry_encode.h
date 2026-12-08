@@ -57,6 +57,18 @@ inline bool sampleFresh(bool valid, uint32_t sample_ms, uint32_t now_ms, uint32_
   return valid && static_cast<uint32_t>(now_ms - sample_ms) <= max_age_ms;
 }
 
+// One AHT20 freshness policy for telemetry and the console health summary.
+enum class AhtHealth : uint8_t { Unavailable, Stale, Fresh };
+
+inline AhtHealth ahtHealth(bool valid, uint32_t sample_ms, uint32_t now_ms) {
+  if (!valid) return AhtHealth::Unavailable;
+  return sampleFresh(true, sample_ms, now_ms, kAhtMaxSampleAgeMs) ? AhtHealth::Fresh : AhtHealth::Stale;
+}
+
+inline const char* ahtHealthLabel(AhtHealth h) {
+  return h == AhtHealth::Fresh ? "PASS" : (h == AhtHealth::Stale ? "STALE" : "N/A");
+}
+
 constexpr bool voltageAvailable(uint16_t mv) { return mv != kVoltageUnavailable; }
 constexpr bool currentAvailable(int16_t ma) { return ma != kCurrentUnavailable; }
 constexpr bool tempAvailable(uint8_t c) { return c != kTempUnavailable; }

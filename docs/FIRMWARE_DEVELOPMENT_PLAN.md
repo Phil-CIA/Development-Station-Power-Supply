@@ -308,7 +308,7 @@ unchanged. Unavailable values use in-band sentinels in the existing fields:
 Derived bits require real readings: CH1/CH2 enabled and OVP need a valid
 voltage, CV needs a valid current, and thermal-warning and OTP need a valid
 temperature. A missing sensor never asserts them. OCP still comes from the
-fault-sum path and is unchanged. Output control and ILIM behaviour are unchanged.
+fault-sum path and is unchanged. The STM32 output backend and ILIM behaviour are unchanged.
 
 Sources: `stm32-bluepill-bringup/src/telemetry_encode.h` (encoder) and
 `crowpanel-43-bringup/src/telemetry_validity.h` (decoder); the two must match.
@@ -325,6 +325,28 @@ CrowPanel display:
   `tools/dump_log_csv.py` accepts empty pairs and rejects half-empty pairs.
 - The console `rx` line prints `N/A`.
 - Demo mode is unchanged and still labelled.
+- Shared OUTPUT button: an enabled bit proves ON, but zero enabled bits prove
+  OFF only when both rails carry real V and I readings (the host clears the
+  bits when a voltage is unavailable). Otherwise the button shows `OUTPUT ?` /
+  `unknown - tap = OFF`: a deliberate OUTPUT OFF can still be sent over a live
+  link, and ON is not offered. An open ON dialog closes with
+  `OUTPUT ON cancelled - output state unknown` if a later frame loses a reading,
+  and `TURN ON` re-checks link and state before sending.
+- Fault row (Graph and Micro screens): reported trips are always listed. When a
+  rail voltage or the temperature is unavailable, the suppressed OVP/OTP bits are
+  not read as clear: the row shows `NO TRIPS REPORTED - N/A: CH1 OVP CH2 OVP OTP`
+  (amber), or appends `N/A: ...` after the listed trips. `NO FAULTS` appears only
+  when every observation is present. `NO TELEMETRY`, `LINK STALE`, `DEMO DATA` and
+  legacy-frame texts are unchanged.
+
+STM32 console: `logHealthSummary()` (`DIAG` and the 60 s summary) uses the same
+125 s AHT20 freshness policy as telemetry (`telemetry_encode::ahtHealth`). A fresh
+sample prints `aht=PASS` with T/RH; an expired sample prints `aht=STALE` without
+T/RH; no sample prints `aht=N/A` (was `aht=HOLD`). The next successful read
+returns to `aht=PASS`.
+
+Output control and ILIM behaviour are unchanged on the STM32; only the CrowPanel's
+decision of when to offer ON changed.
 
 Compatibility: CrowPanel firmware without this change would show sentinels as
 65.535 V / -32.768 A / 255 C rather than nominal-looking values. Flash both ends

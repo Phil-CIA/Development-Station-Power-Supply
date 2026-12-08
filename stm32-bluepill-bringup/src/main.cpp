@@ -2189,7 +2189,12 @@ void runShiftRegisterSelfTest() {
 
 void logHealthSummary() {
   char msg[160];
-  if (g_aht20.valid && g_incoming_rail.valid) {
+  // Expired T/RH is reported as STALE, never printed as a current measurement.
+  const telemetry_encode::AhtHealth aht =
+      telemetry_encode::ahtHealth(g_aht20.valid, g_aht20_sample_ms, millis());
+  const bool aht_fresh = aht == telemetry_encode::AhtHealth::Fresh;
+  const char* aht_label = telemetry_encode::ahtHealthLabel(aht);
+  if (aht_fresh && g_incoming_rail.valid) {
     int32_t t_whole = 0, t_frac = 0, h_whole = 0, h_frac = 0;
     char vin[16], iin[16];
     formatAhtValues(g_aht20, t_whole, t_frac, h_whole, h_frac);
@@ -2208,7 +2213,7 @@ void logHealthSummary() {
              static_cast<long>(h_whole),
              static_cast<long>(h_frac),
              static_cast<unsigned long>(flash_test_runs));
-  } else if (g_aht20.valid) {
+  } else if (aht_fresh) {
     int32_t t_whole = 0, t_frac = 0, h_whole = 0, h_frac = 0;
     formatAhtValues(g_aht20, t_whole, t_frac, h_whole, h_frac);
     snprintf(msg,
@@ -2228,18 +2233,20 @@ void logHealthSummary() {
     formatCurrentValue(g_incoming_rail.current_mA, iin, sizeof(iin));
     snprintf(msg,
              sizeof(msg),
-             "st f=%s aw=%s aht=HOLD Vin=%s Iin=%s n=%lu",
+             "st f=%s aw=%s aht=%s Vin=%s Iin=%s n=%lu",
              flash_test_passed ? "PASS" : "HOLD",
              awBootStateString(),
+             aht_label,
              vin,
              iin,
              static_cast<unsigned long>(flash_test_runs));
   } else {
     snprintf(msg,
              sizeof(msg),
-             "st f=%s aw=%s aht=HOLD n=%lu",
+             "st f=%s aw=%s aht=%s n=%lu",
              flash_test_passed ? "PASS" : "HOLD",
              awBootStateString(),
+             aht_label,
              static_cast<unsigned long>(flash_test_runs));
   }
   logConsole(msg);
@@ -2889,7 +2896,8 @@ void loop() {
     const int16_t i5_mA = encodeCurrentMa(ok_5v, i5_bus);
     const uint16_t v3v3_mV = encodeVoltageMv(ok_3v3, v3v3_bus);
     const int16_t i3v3_mA = encodeCurrentMa(ok_3v3, i3v3_bus);
-    const bool aht_fresh = sampleFresh(g_aht20.valid, g_aht20_sample_ms, now, kAhtMaxSampleAgeMs);
+    const bool aht_fresh =
+        ahtHealth(g_aht20.valid, g_aht20_sample_ms, now) == AhtHealth::Fresh;
     const uint8_t temp_C = encodeTempC(aht_fresh, g_aht20.temp_C);
     const bool ch1_enabled = g_output_enabled && atOrAboveMv(v5_mV, CH1_ENABLED_MIN_MV);
     const bool ch2_enabled = g_output_enabled &&

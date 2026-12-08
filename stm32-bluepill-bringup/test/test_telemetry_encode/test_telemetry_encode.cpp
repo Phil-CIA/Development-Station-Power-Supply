@@ -50,6 +50,20 @@ void test_aht_sample_ages_out() {
   TEST_ASSERT_TRUE(sampleFresh(true, 0xFFFFFF00u, 0x00000100u, kAhtMaxSampleAgeMs));
 }
 
+// The console health summary and telemetry share this policy: an expired sample is
+// STALE (not PASS) and a successful read restores PASS.
+void test_aht_health_expires_and_recovers() {
+  uint32_t sample_ms = 5000;
+  TEST_ASSERT_EQUAL_STRING("N/A", ahtHealthLabel(ahtHealth(false, 0, 1000)));
+  TEST_ASSERT_TRUE(ahtHealth(true, sample_ms, sample_ms + kAhtMaxSampleAgeMs) == AhtHealth::Fresh);
+  TEST_ASSERT_EQUAL_STRING("PASS", ahtHealthLabel(ahtHealth(true, sample_ms, sample_ms + 60000)));
+  const uint32_t expired_ms = sample_ms + kAhtMaxSampleAgeMs + 1;
+  TEST_ASSERT_TRUE(ahtHealth(true, sample_ms, expired_ms) == AhtHealth::Stale);
+  TEST_ASSERT_EQUAL_STRING("STALE", ahtHealthLabel(ahtHealth(true, sample_ms, expired_ms)));
+  sample_ms = expired_ms + 10;  // next periodic read succeeds
+  TEST_ASSERT_EQUAL_STRING("PASS", ahtHealthLabel(ahtHealth(true, sample_ms, sample_ms + 500)));
+}
+
 // Derived status/protection bits must not come from missing readings.
 void test_derived_flags_require_real_readings() {
   TEST_ASSERT_FALSE(cvMode(kCurrentUnavailable, 2500));
@@ -68,6 +82,7 @@ int main(int, char**) {
   RUN_TEST(test_out_of_range_or_nan_reading_is_unavailable_not_substituted);
   RUN_TEST(test_missing_temperature_uses_sentinel);
   RUN_TEST(test_aht_sample_ages_out);
+  RUN_TEST(test_aht_health_expires_and_recovers);
   RUN_TEST(test_derived_flags_require_real_readings);
   return UNITY_END();
 }

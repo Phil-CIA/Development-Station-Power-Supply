@@ -491,7 +491,9 @@ not yet reviewed):**
   31 C on a failed INA3221/AHT20 read. It sends the in-band sentinels
   documented in `docs/FIRMWARE_DEVELOPMENT_PLAN.md` (Telemetry validity
   contract), and the display shows `SENSOR N/A`, `UNIT TEMP N/A` and chart
-  gaps instead of values.
+  gaps instead of values. With a reading missing, the OUTPUT button shows
+  `OUTPUT ?` and offers OFF only, and the fault row reports the unobserved
+  OVP/OTP checks instead of `NO FAULTS`.
 - The display keeps only the last ACK/ERR/EVT line, so back-to-back replies
   can overwrite each other; the dashboard therefore requests one missing limit
   at a time. Setup's three-command burst on entry has the same exposure.

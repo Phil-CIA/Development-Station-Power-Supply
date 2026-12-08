@@ -1733,9 +1733,9 @@ static_assert(kMicroChBtnW >= kTouchMinPx && kHdrBtnH >= kTouchMinPx, "Micro CH 
 static_assert(kMicroBackW >= kTouchMinPx && kHdrBtnH >= kTouchMinPx, "Micro Back button below 44x44");
 
 constexpr uint8_t kStatusEnabledAny = 0xC0u;  // CH1 | CH2 enabled bits
-constexpr uint8_t kTripOvp = 1u;
-constexpr uint8_t kTripOcp = 2u;
-constexpr uint8_t kTripOtp = 4u;
+constexpr uint8_t kTripOvp = telemetry_validity::kTripOvp;
+constexpr uint8_t kTripOcp = telemetry_validity::kTripOcp;
+constexpr uint8_t kTripOtp = telemetry_validity::kTripOtp;
 
 static Chip detail_top_chip;
 
@@ -1885,6 +1885,13 @@ void dash_open_micro_cb(lv_event_t* /*e*/) {
   openMicroView(detail_channel);
 }
 
+// Shared OUTPUT state from the status byte plus the readings the host's enabled bits depend on.
+telemetry_validity::OutputState outputStateFor(const DisplayTelemetry& t, LinkState link) {
+  return telemetry_validity::outputStateOf(t.has_extended && link != LinkState::Unknown, t.status,
+                                           kStatusEnabledAny, t.last_v12_mV, t.last_i12_mA,
+                                           t.last_v3v3_mV, t.last_i3v3_mA);
+}
+
 void sendOutputCommand(bool turn_on) {
   const uint32_t now_ms = millis();
   const auto link = disp_link_slave::commandSnapshot();
@@ -1905,20 +1912,22 @@ void sendOutputCommand(bool turn_on) {
   refreshDashboard(true);
 }
 
-// OFF is one tap; ON must be confirmed in the dialog because it energizes both rails.
+// OFF is one tap and stays available when the state is unknown; ON must be confirmed in
+// the dialog because it energizes both rails, and is only offered from a proven OFF.
 void main_output_toggle_event_cb(lv_event_t* /*e*/) {
-  if (out_cmd.pending || limit_tx.state != ilim::TxState::Idle) return;
+  using telemetry_validity::OutputTap;
   const uint32_t now_ms = millis();
   const DisplayTelemetry t = get_display_telemetry();
-  // The button is disabled in every other state; guard anyway.
-  if (linkStateOf(t, now_ms, nullptr) != LinkState::Live || !t.has_extended) return;
-
-  if ((t.status & kStatusEnabledAny) != 0u) {
+  const LinkState link = linkStateOf(t, now_ms, nullptr);
+  const OutputTap action = telemetry_validity::outputTapAction(
+      link == LinkState::Live, out_cmd.pending || limit_tx.state != ilim::TxState::Idle,
+      outputStateFor(t, link));
+  if (action == OutputTap::RequestOff) {
     sendOutputCommand(false);
-    return;
+  } else if (action == OutputTap::OpenOnConfirm) {
+    out_confirm_until_ms = now_ms + kOutputConfirmMs;
+    setHidden(out_confirm_layer, false);
   }
-  out_confirm_until_ms = now_ms + kOutputConfirmMs;
-  setHidden(out_confirm_layer, false);
 }
 
 void output_confirm_cancel_cb(lv_event_t* /*e*/) {
@@ -1930,11 +1939,18 @@ void output_confirm_ok_cb(lv_event_t* /*e*/) {
   if (out_cmd.pending) return;
   const uint32_t now_ms = millis();
   const DisplayTelemetry t = get_display_telemetry();
-  if (linkStateOf(t, now_ms, nullptr) != LinkState::Live || !t.has_extended) {
+  const LinkState link = linkStateOf(t, now_ms, nullptr);
+  if (link != LinkState::Live) {
     postNotice("OUTPUT ON cancelled - link not live", UiTheme::kAccentWarn, now_ms);
     return;
   }
-  if ((t.status & kStatusEnabledAny) != 0u) return;
+  const telemetry_validity::OutputState state = outputStateFor(t, link);
+  if (!telemetry_validity::outputOnStillAllowed(true, false, state)) {
+    if (state == telemetry_validity::OutputState::Unknown) {
+      postNotice("OUTPUT ON cancelled - output state unknown", UiTheme::kAccentWarn, now_ms);
+    }
+    return;
+  }
   sendOutputCommand(true);
 }
 
@@ -3207,19 +3223,21 @@ void setLinkChip(Chip& chip, LinkState link, uint32_t age_ms) {
 void refreshTopBar(TopBar& b, const DisplayTelemetry& t, LinkState link, uint32_t age_ms) {
   setLinkChip(b.link, link, age_ms);
 
-  // Output state comes from the extended telemetry status byte; it is never inferred from current.
-  const bool have_state = t.has_extended && link != LinkState::Unknown;
-  const bool on = have_state && (t.status & kStatusEnabledAny) != 0u;
+  // Output state needs the status byte and real readings on both rails; it is never inferred
+  // from current, and zero enabled bits alone do not prove OFF.
+  using telemetry_validity::OutputState;
+  const OutputState state = outputStateFor(t, link);
+  const bool on = state == OutputState::On;
   const char* main_txt = "OUTPUT ?";
   const char* sub_txt = "BOTH CHANNELS";
-  uint8_t style = 0;  // 0 disabled, 1 pending, 2 on, 3 off
+  uint8_t style = 0;  // 0 disabled, 1 pending/unknown, 2 on, 3 off
   bool clickable = false;
   if (out_cmd.pending) {
-    main_txt = on ? "OUTPUT ON" : "OUTPUT OFF";
+    main_txt = state == OutputState::Unknown ? "OUTPUT ?" : (on ? "OUTPUT ON" : "OUTPUT OFF");
     sub_txt = "sent - waiting";
     style = 1;
   } else if (limit_tx.state != ilim::TxState::Idle && link == LinkState::Live) {
-    main_txt = have_state ? (on ? "OUTPUT ON" : "OUTPUT OFF") : "OUTPUT ?";
+    main_txt = state == OutputState::Unknown ? "OUTPUT ?" : (on ? "OUTPUT ON" : "OUTPUT OFF");
     sub_txt = "ILIM write pending";
     style = 1;
   } else if (link == LinkState::Demo) {
@@ -3228,10 +3246,12 @@ void refreshTopBar(TopBar& b, const DisplayTelemetry& t, LinkState link, uint32_
   } else if (link == LinkState::Unknown) {
     sub_txt = "no link - no control";
   } else if (link == LinkState::Stale) {
-    main_txt = have_state ? (on ? "OUTPUT ON ?" : "OUTPUT OFF ?") : "OUTPUT ?";
+    main_txt = state == OutputState::Unknown ? "OUTPUT ?" : (on ? "OUTPUT ON ?" : "OUTPUT OFF ?");
     sub_txt = "stale - no control";
-  } else if (!have_state) {
-    sub_txt = "state unknown";
+  } else if (state == OutputState::Unknown) {
+    sub_txt = "unknown - tap = OFF";
+    style = 1;
+    clickable = true;
   } else {
     main_txt = on ? "OUTPUT ON" : "OUTPUT OFF";
     sub_txt = on ? "BOTH - tap to turn OFF" : "BOTH - tap to turn ON";
@@ -3267,7 +3287,8 @@ void refreshTopBar(TopBar& b, const DisplayTelemetry& t, LinkState link, uint32_
            static_cast<unsigned long>((up_s / 60UL) % 60UL), static_cast<unsigned long>(up_s % 60UL));
   setLabel(b.clock, tb);
 
-  telemetry_validity::formatUnitTemp(tb, sizeof(tb), have_state, t.last_temp_C);
+  telemetry_validity::formatUnitTemp(tb, sizeof(tb), t.has_extended && link != LinkState::Unknown,
+                                     t.last_temp_C);
   setLabel(b.temp, tb);
   setTextOpa(b.temp, link == LinkState::Stale ? LV_OPA_50 : LV_OPA_COVER);
 
@@ -3461,11 +3482,14 @@ void refreshDashboard(bool force) {
 
   // The ON confirmation must not outlive the conditions it was opened under.
   if (out_confirm_layer && !lv_obj_has_flag(out_confirm_layer, LV_OBJ_FLAG_HIDDEN)) {
-    const bool already_on = t.has_extended && (t.status & kStatusEnabledAny) != 0u;
-    if (link != LinkState::Live || !t.has_extended) {
+    const telemetry_validity::OutputState state = outputStateFor(t, link);
+    if (link != LinkState::Live) {
       setHidden(out_confirm_layer, true);
       postNotice("OUTPUT ON cancelled - link not live", UiTheme::kAccentWarn, now_ms);
-    } else if (already_on || out_cmd.pending) {
+    } else if (state == telemetry_validity::OutputState::Unknown) {
+      setHidden(out_confirm_layer, true);
+      postNotice("OUTPUT ON cancelled - output state unknown", UiTheme::kAccentWarn, now_ms);
+    } else if (!telemetry_validity::outputOnStillAllowed(true, out_cmd.pending, state)) {
       setHidden(out_confirm_layer, true);
     } else if (now_ms > out_confirm_until_ms) {
       setHidden(out_confirm_layer, true);
@@ -4231,28 +4255,20 @@ void faultRowText(const DisplayTelemetry& t, uint32_t now_ms, char (&buf)[96], u
     strcpy(buf, "FAULT FLAGS NOT REPORTED (LEGACY FRAME)");
     color = UiTheme::kUnknown;
   } else {
-    static const char* const kTripNames[3] = {"OVP", "OCP", "OTP"};
-    static const uint8_t kTripBits[3] = {kTripOvp, kTripOcp, kTripOtp};
-    for (int ch = 0; ch < 2; ++ch) {
-      const RailData d = railData(ch, t, link);
-      char part[40] = "";
-      for (int k = 0; k < 3; ++k) {
-        if (d.trip_flags & kTripBits[k]) {
-          strncat(part, part[0] ? " " : "", sizeof(part) - strlen(part) - 1);
-          strncat(part, kTripNames[k], sizeof(part) - strlen(part) - 1);
-        }
-      }
-      if (part[0]) {
-        char entry[56];
-        snprintf(entry, sizeof(entry), "%sCH%d %s", buf[0] ? "   " : "", ch + 1, part);
-        strncat(buf, entry, sizeof(buf) - strlen(buf) - 1);
-      }
-    }
-    if (t.status & 0x08u) strncat(buf, buf[0] ? "   THERM WARN" : "THERM WARN", sizeof(buf) - strlen(buf) - 1);
-    if (buf[0]) {
-      color = UiTheme::kError;
-    } else {
-      strcpy(buf, "NO FAULTS");
+    uint8_t trips[2] = {};
+    for (int ch = 0; ch < 2; ++ch) trips[ch] = railData(ch, t, link).trip_flags;
+    const uint8_t unobserved =
+        telemetry_validity::unobservedProtection(t.last_v12_mV, t.last_v3v3_mV, t.last_temp_C);
+    switch (telemetry_validity::formatFaultRow(buf, sizeof(buf), trips[0], trips[1],
+                                                (t.status & 0x08u) != 0u, unobserved)) {
+      case telemetry_validity::FaultSummary::TripsReported:
+        color = UiTheme::kError;
+        break;
+      case telemetry_validity::FaultSummary::NoTripsIncomplete:
+        color = UiTheme::kAccentWarn;
+        break;
+      case telemetry_validity::FaultSummary::NoFaults:
+        break;
     }
   }
   *out_color = color;
