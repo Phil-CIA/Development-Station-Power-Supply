@@ -852,6 +852,7 @@ struct AwP10HardwareBackend {
   uint8_t saved_cfg = 0;
   uint8_t saved_out = 0;
 
+  bool present() { return i2cPing(AW95XX_ADDR_ACTIVE); }
   bool enterOutputMode() { return aw95xxSetP10OutputMode(saved_cfg, saved_out); }
   bool write(bool high) { return aw95xxWriteP10(high); }
   bool restore() {
@@ -864,12 +865,8 @@ struct AwP10HardwareBackend {
 };
 
 bool runAwP10Heartbeat(uint8_t blinks, uint16_t on_ms, uint16_t off_ms) {
-  if (!i2cPing(AW95XX_ADDR_ACTIVE)) {
-    logConsole("aw95xx: 0x58 not responding");
-    return false;
-  }
   AwP10HardwareBackend hw;
-  return aw_p10::runHeartbeat(hw, blinks, on_ms, off_ms);
+  return aw_p10::runHeartbeatIfPresent(hw, blinks, on_ms, off_ms);
 }
 
 void printInaReading(const Ina3221Reading& reading, const char* label) {
@@ -1702,16 +1699,7 @@ bool srShiftOut16(uint16_t value) {
   return true;
 }
 
-bool flashD9Led(uint8_t blinks, uint16_t on_ms, uint16_t off_ms) {
-  if (i2cPing(AW95XX_ADDR_ACTIVE)) {
-    logConsole("d9: using aw95xx P1.0 backend");
-    if (!runAwP10Heartbeat(blinks, on_ms, off_ms)) {
-      logConsole("d9: FAIL aw95xx P1.0 flash sequence");
-      return false;
-    }
-    return true;
-  }
-
+static bool flashD9LedSrFallback(uint8_t blinks, uint16_t on_ms, uint16_t off_ms) {
   if (!hasShiftRegisterLatchPin()) {
     logConsole("d9: FAIL aw95xx unavailable and no SR fallback");
     return false;
@@ -1742,6 +1730,11 @@ bool flashD9Led(uint8_t blinks, uint16_t on_ms, uint16_t off_ms) {
   srShiftOut16(saved);
   logConsole("d9: flash sequence complete");
   return true;
+}
+
+bool flashD9Led(uint8_t blinks, uint16_t on_ms, uint16_t off_ms) {
+  AwP10HardwareBackend hw;
+  return aw_p10::flashD9(hw, flashD9LedSrFallback, blinks, on_ms, off_ms);
 }
 
 bool setD9PathEnabled(bool enabled) {
