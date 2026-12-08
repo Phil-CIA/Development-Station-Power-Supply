@@ -10,6 +10,11 @@ PC13 LED and bare-MINI-1U proposals are not approved additions. See
 [current reconciliation](HAT_CONTROLLER_EVALUATION.md) before reusing any
 allocation or recommendation below.
 
+**Firmware pin alignment (2026-12-08):** the `f405rg` firmware now follows the
+committed `My_Edits` schematic: AW9523 INT on PB14, WS2812B data on PB12, and
+PA0/PA1/PA4/PC4 unused. See the
+[firmware plan](FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-startup-and-pin-alignment-firmwarerevd-f405-full-image).
+
 Status: preliminary cross-check only. This ledger compares the frozen F405
 pin contract with the repository's session-4 minimum-support schematic and
 netlist. It is **not** a pin-by-pin review of the user's signal-flow

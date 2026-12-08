@@ -1680,14 +1680,22 @@ bool readAht20Now(Aht20Sample& out) {
   return true;
 }
 
+bool hasShiftRegisterLatchPin() {
+  return PIN_SR_LATCH >= 0;
+}
+
 void srShiftOut16(uint16_t value) {
   g_sr_state = value;
-  digitalWrite(PIN_SR_LATCH, LOW);
+  if (!hasShiftRegisterLatchPin()) {
+    return;
+  }
+  const uint8_t sr_latch_pin = static_cast<uint8_t>(PIN_SR_LATCH);
+  digitalWrite(sr_latch_pin, LOW);
   SPI.transfer(static_cast<uint8_t>((value >> 8) & 0xFF));
   SPI.transfer(static_cast<uint8_t>(value & 0xFF));
-  digitalWrite(PIN_SR_LATCH, HIGH);
+  digitalWrite(sr_latch_pin, HIGH);
   delayMicroseconds(2);
-  digitalWrite(PIN_SR_LATCH, LOW);
+  digitalWrite(sr_latch_pin, LOW);
 }
 
 void flashD9Led(uint8_t blinks, uint16_t on_ms, uint16_t off_ms) {
@@ -2661,30 +2669,36 @@ bool is3v3PathEnabled() {
 
 void setup() {
   // Keep control outputs inactive as early as possible.
-  pinMode(PIN_ISET_5V, OUTPUT);
-  pinMode(PIN_ISET_3V3, OUTPUT);
+  if (PIN_ISET_5V >= 0) {
+    pinMode(static_cast<uint8_t>(PIN_ISET_5V), OUTPUT);
+    digitalWrite(static_cast<uint8_t>(PIN_ISET_5V), LOW);
+  }
+  if (PIN_ISET_3V3 >= 0) {
+    pinMode(static_cast<uint8_t>(PIN_ISET_3V3), OUTPUT);
+    digitalWrite(static_cast<uint8_t>(PIN_ISET_3V3), LOW);
+  }
   if (PIN_ISET_CH3 >= 0) {
     pinMode(static_cast<uint8_t>(PIN_ISET_CH3), OUTPUT);
+    digitalWrite(static_cast<uint8_t>(PIN_ISET_CH3), LOW);
   }
   if (PIN_FAULT_CRITICAL_SUM >= 0) {
     pinMode(static_cast<uint8_t>(PIN_FAULT_CRITICAL_SUM), INPUT_PULLUP);
   }
   pinMode(PIN_AW9523_INT, INPUT_PULLUP);
   attachInterrupt(digitalPinToInterrupt(PIN_AW9523_INT), onAw9523Interrupt, FALLING);
-  digitalWrite(PIN_ISET_5V, LOW);
-  digitalWrite(PIN_ISET_3V3, LOW);
-  if (PIN_ISET_CH3 >= 0) {
-    digitalWrite(static_cast<uint8_t>(PIN_ISET_CH3), LOW);
+  if (HAS_HEARTBEAT_LED) {
+    pinMode(PIN_STATUS_LED, OUTPUT);
+    digitalWrite(PIN_STATUS_LED, HEARTBEAT_LED_ACTIVE_LOW ? HIGH : LOW);
   }
-
-  pinMode(PIN_STATUS_LED, OUTPUT);
-  digitalWrite(PIN_STATUS_LED, HIGH); // LED off (active-low)
 
   pinMode(PIN_FLASH_CS, OUTPUT);
   digitalWrite(PIN_FLASH_CS, HIGH);
 
-  pinMode(PIN_SR_LATCH, OUTPUT);
-  digitalWrite(PIN_SR_LATCH, LOW);
+  if (hasShiftRegisterLatchPin()) {
+    const uint8_t sr_latch_pin = static_cast<uint8_t>(PIN_SR_LATCH);
+    pinMode(sr_latch_pin, OUTPUT);
+    digitalWrite(sr_latch_pin, LOW);
+  }
 
   SPI.begin();
   SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE0));
@@ -2725,8 +2739,12 @@ void setup() {
   flash_test_passed = runFlashBringupTest();
   flash_test_runs = 1;
   initPersistentConfigAtBoot();
-  setD9PathEnabled(g_config.d9_path_enabled != 0);
-  g_output_enabled = (g_config.d9_path_enabled != 0);
+  // Outputs always start OFF; a saved d9=ON is kept in flash but not re-applied at boot.
+  setD9PathEnabled(false);
+  g_output_enabled = false;
+  if (g_config.d9_path_enabled != 0) {
+    logConsole("output: boot default OFF (saved d9=ON not restored)");
+  }
   printPersistentConfig();
 
   Aht20Sample boot_sample;
@@ -2755,9 +2773,11 @@ void loop() {
 
   if (now - lastMs >= 5000) {
     lastMs = now;
-    digitalWrite(PIN_STATUS_LED, LOW);
-    delay(40);
-    digitalWrite(PIN_STATUS_LED, HIGH);
+    if (HAS_HEARTBEAT_LED) {
+      digitalWrite(PIN_STATUS_LED, HEARTBEAT_LED_ACTIVE_LOW ? LOW : HIGH);
+      delay(40);
+      digitalWrite(PIN_STATUS_LED, HEARTBEAT_LED_ACTIVE_LOW ? HIGH : LOW);
+    }
 
     refreshIncomingRailSample();
 

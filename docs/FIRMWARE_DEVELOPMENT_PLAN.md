@@ -92,6 +92,40 @@ verification, output-safe states, fault protection, C3 and UART4 loader,
 recovery, USB power sequencing, and fresh ERC/DRC. Refer to issue #126;
 these partial observations do not close its implementation or release gates.
 
+### Rev-D F405 startup and pin alignment (`firmware/revd-f405-full-image`)
+
+The main `f405rg` application's pin map now matches a KiCad 10.0.6 netlist
+export of the committed `DSP-Regulator-HAT-Rev_D_My_Edits.kicad_sch` (U1):
+
+| Firmware symbol | Before | Now | Schematic net |
+|---|---|---|---|
+| `PIN_AW9523_INT` | PC4 | PB14 (pad 35) | `AW9523_INT` → J18 pin 4 (regulator I2C connector) |
+| `PIN_STATUS_LED` | PC13 heartbeat | PB12 (pad 33), not driven | `Status_LED` → D12 WS2812B DIN; PC13 goes only to J19 pin 8 |
+| `PIN_ISET_5V` / `PIN_ISET_3V3` | PA0 / PA1 | unused (`-1`) | no-connect; CH1/CH2 enables are AW9523 P0.0/P0.5 |
+| `PIN_SR_LATCH` | PA4 | unused (`-1`) | no-connect; Rev-D has no shift register |
+
+Unused pins are guarded rather than configured, the heartbeat toggle is
+F103-only, and boot always starts with outputs OFF: a saved `d9=ON` stays in
+flash but is no longer re-applied (`output: boot default OFF ...` is logged).
+CALSET parsing, `INADIAG`, the 500 ms telemetry period, and the #134 CrowPanel
+transport are unchanged. Only `src/main.cpp` is compiled; `main()` comes from
+the Arduino framework and calls `setup()`/`loop()`. Two clean builds gave the
+same 66,540-byte image. This is source/build evidence only; it has not been
+flashed or bench-tested.
+
+Open items before later PRs:
+
+- The repo's Rev-C regulator schematic routes AW9523 `~INT` only to R43
+  (10 kΩ pull-up); its J6 carries SDA/SCL/GND. Confirm whether the fitted
+  regulator board brings INT to the HAT's J18 pin 4. Without it, PB14 idles
+  high and fault changes are sampled only once at boot.
+- AW9523 P1.0 drives a yellow indicator LED only (D15 in the repo schematic,
+  called D9 in bench docs). CH2 is P0.5 → Q9 → U4 `~ON/OFF`. Per #128, CH2
+  control must not call `setD9PathEnabled`; the indicator needs its own owner
+  in the per-channel OUTPUT PR.
+- PB12 (WS2812B DIN) is left at its reset state (floating input); decide
+  whether to hold it low or drive D12/D13 deliberately.
+
 This was built by reading the actual firmware source in all four targets
 (not just the design docs), so the status column reflects what the code
 does today, not what a doc says it should do.
@@ -282,7 +316,7 @@ behavior and does not close any bench exit criterion.
 | Display → host command channel (`CMD:`/`ACK:`/`ERR:`/`EVT:`) | ⚠️ Expanded and in use | `stm32-bluepill-bringup/src/main.cpp` + `crowpanel-43-bringup/src/disp_link_slave.*` + `crowpanel-43-bringup/src/main.cpp` | Parser/framing is now wired to Setup UI flow: `OUTPUT`/`ILIM` write commands plus `GET OUTPUT`, `GET ILIM CH1|CH2`, `GET STATE`, and additive `GET CFGREC` readback commands with ACK/ERR/EVT parsing on the display. Fault transitions now emit immediate `EVT:FAULT TRIP` / `EVT:FAULT CLEAR` from the AW9523 interrupt path. Bench validation remains open. |
 | Bring-up diagnostics + recovery hints (Bucket 6) | ⚠️ In progress | `stm32-bluepill-bringup/src/main.cpp` | Startup and manual `DIAG` now emit compact contract/health snapshots (including Rev-C AW9523 fault-path mode) for repeatable bench log capture; richer recovery-path coverage remains open for follow-on work. |
 | Custom front-panel board (ESP32-C6) UDI + LVGL rewrite | ❌ Not started | `src/rev1/display_main.cpp` | Paused/secondary path. Needs the Phase 3 rewrite described in `docs/display-project/README.md` before it reaches parity with CrowPanel. |
-| STM32 F103 flash profiles and F405 transition baseline | ✅ F103 profiles and F405 target build-verified; F405 hardware validation pending | `stm32-bluepill-bringup/` | `bluepill_f103c8` is the compact F103 profile (bench-only shell commands disabled); `bluepill_f103c8_bench` retains the full bench shell. Their complete-image ceilings are 52,428 B and 65,536 B respectively, checked in CI with ELF-span cross-checks and checker unit tests. Reconciled builds measured 44,944 / 65,536 B PlatformIO flash and 2,000 B RAM for compact, and 52,236 / 65,536 B and 2,000 B RAM for full-bench; complete images were 45,264 B and 52,556 B. Compact-profile bench validation is intentionally not the next milestone. The `f405rg` environment enables the full bring-up command set, measured at 66,252 / 1,048,576 B flash and 6,428 / 131,072 B RAM; it is build-only and has not been bench-tested. No source rollback is needed to restore commands hidden only in the compact F103 profile. Reconcile firmware pin ownership, intended features, and the custom loader against the actual Rev-D design under #126; build success is not schematic/PCB validation and runtime stack/heap headroom is unmeasured. |
+| STM32 F103 flash profiles and F405 transition baseline | ✅ F103 profiles and F405 target build-verified; F405 hardware validation pending | `stm32-bluepill-bringup/` | `bluepill_f103c8` is the compact F103 profile (bench-only shell commands disabled); `bluepill_f103c8_bench` retains the full bench shell. Their complete-image ceilings are 52,428 B and 65,536 B respectively, checked in CI with ELF-span cross-checks and checker unit tests. Reconciled builds measured 44,944 / 65,536 B PlatformIO flash and 2,000 B RAM for compact, and 52,236 / 65,536 B and 2,000 B RAM for full-bench; complete images were 45,264 B and 52,556 B. Compact-profile bench validation is intentionally not the next milestone. The `f405rg` environment enables the full bring-up command set, measured at 66,084 / 1,048,576 B flash and 6,428 / 131,072 B RAM after the Rev-D pin alignment; it is build-only and has not been bench-tested. No source rollback is needed to restore commands hidden only in the compact F103 profile. Reconcile firmware pin ownership, intended features, and the custom loader against the actual Rev-D design under #126; build success is not schematic/PCB validation and runtime stack/heap headroom is unmeasured. |
 | CrowPanel host link transport (#93, Bucket 4) | ✅ Implemented; user-reported repeated powered/connected uploads | `crowpanel-43-bringup/src/disp_link_slave.cpp` (`DISP_LINK_SLAVE_USE_UART0 = 0`) | Default moved to UART1 (IO19/IO20) so the Blue Pill no longer shares UART0 with the CH340K programmer; requires the split-connector cable and K1 setting in `docs/DISPLAY_INTERFACE_STANDARD.md`. Current closeout evidence is user-reported repeated guarded uploads with CrowPanel + Blue Pill both connected and powered. Structured stress checks (wrong-target rejection, reset/recovery combinations, and explicit UART1 ACK/ERR round-trip capture) are still open follow-up evidence, not pass criteria for this closure. |
 
 ## Milestones and branches
