@@ -13,7 +13,18 @@ This is the active working repo for the full bench-supply platform, not just a s
 - USB hub board files and next-iter reference cleanup
 - bring-up notes, pin maps, and display evaluation references
 
-## Current direction (2026-08-14)
+## Current restart direction (2026-12-08)
+
+The user reports the assembled Rev-D STM32F405/SuperMini HAT matches the
+preserved `My_Edits` PCB. Limited isolated tests have demonstrated ST-Link
+access, PB12-driven D12/D13, native USB CDC, local AHT20 access, main-board I2C
+ACKs, and a CrowPanel diagnostic UART round trip. The findings and evidence
+limits are recorded in the [F405 bench
+record](docs/FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-initial-bench-record).
+They do not establish full-application compatibility, rail control, protection,
+or electrical/fabrication qualification. PR #135 aligns the main `f405rg`
+startup pin map and records its limited startup check; remaining firmware-to-PCB
+and connector gates stay open under #126.
 
 The project has shifted to a bring-up-first path.
 
@@ -45,15 +56,14 @@ Current power-hardware status:
 - HAT Rev-C implements four-channel differential OCP with dual INA2180A2 amplifiers and dual TLV1702 comparators.
 - HAT Rev-C's 2026-08-14 clean ERC is superseded: a 2026-09-21 check found 82 ERC violations and 161 DRC violations plus 129 unconnected items (see RB-012). RB-012 remains a PCB release gate for Kelvin routing, bypassing, thresholds, hysteresis, footprints, and final DRC/connectivity validation.
 - **Rev-D HAT is a hardware-first deliverable:** bare STM32F405RG LQFP64 plus the actual Teyleten Robot ESP32-C3 SuperMini are selected. The October 15 decisions in [#126](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/126) select native F405 USB CDC replacing CH340, a separate custom F405 loader over UART4 (PC10 TX to C3 GPIO0 RX; PC11 RX from GPIO1 TX), and independent ST-Link recovery. They supersede the October 13-14 USB-deferred/bare-MINI-1U proposals. The manually maintained `My_Edits` schematic, project and PCB are preserved under `hardware/kicad/dsp-regulator-hat-rev-d-full/`; the historical partial starter is not a substitute. Firmware pin alignment, electrical/footprint qualification, PCB/DRC, and remaining bench validation are open under #126; existing-indicator policy is [#125](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/125). See `docs/HAT_CONTROLLER_EVALUATION.md` for the reconciliation and historical review boundary. Limited bench observations above do not establish fabrication readiness.
-- See `docs/DEV_STATION_HANDOFF_2026-08-14.md` for the active restart state.
+- `docs/DEV_STATION_HANDOFF_2026-08-14.md` is historical Rev-B/C context, not the current Rev-D restart checklist.
 
-**Immediate firmware priority (2026-10-24):** The next controller work is the
-Rev-D STM32F405 transition. Do not spend bench time validating the compact F103
-profile or continue optimizing F103 flash usage for future features. The F405
-build already enables the full bring-up command set; its existing build is not
-evidence of hardware compatibility or bench validation. Reconcile firmware
-against the actual Rev-D hardware and re-verify behavior when that hardware is
-available. See `docs/FIRMWARE_DEVELOPMENT_PLAN.md` and issue #126.
+**Immediate firmware priority (2026-12-08):** The Rev-D F405 startup/pin-alignment
+stage is recorded in PR #135. The next firmware stage is telemetry work, tracked
+separately; the limited startup evidence does not establish telemetry, rail
+control, protection, or electrical/fabrication qualification. Do not return to
+F103 profile optimization. See `docs/FIRMWARE_DEVELOPMENT_PLAN.md` and issue
+#126 for remaining gates.
 
 ## Hardware scope in this repo
 
@@ -90,11 +100,15 @@ Current firmware work in this repo includes:
 
 The active [CrowPanel UI plan](docs/display-project/crowpanel-screens-tracker.md)
 adapts FNIRSI DPS-150 / IPS3608 styling to fixed +5V/+3.3V rails with editable
-current limits and shared output control. It includes the issue/PR sequence
+current limits and channel-specific output control. Main is STOP ALL only;
+Detail owns each channel's ON/OFF under #128. It includes the issue/PR sequence
 and VS Code Copilot session prompts; definitive CV/CC indication remains
 gated on hardware validation.
 
-## Current bench priorities
+## Historical Rev-B/C bench priorities
+
+These earlier tasks remain reference/backlog items, not the next Rev-D
+power-up procedure. Use #126 and the F405 checklist for the current restart.
 
 - Complete DRC checks and generate fabrication outputs for RegulatorRevB and HAT-RevB
 - Place orders for both boards

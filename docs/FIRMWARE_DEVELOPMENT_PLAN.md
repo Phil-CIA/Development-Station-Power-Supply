@@ -5,28 +5,37 @@ work going forward, replacing "figure it out from old handoff docs" with a
 single tracked list. Follow `docs/SYSTEM_DEVELOPMENT_WORKFLOW.md` for how to
 branch, PR, and merge each item below.
 
-## Immediate execution priority (2026-10-24)
+## Immediate execution priority (2026-12-08)
 
-The user has selected the Rev-D STM32F405 transition as the next firmware
-activity. Do not block that work on bench-validating the compact F103 image or
-continue optimizing F103 flash usage for future features. The F103 compact and
-full-bench profiles remain build-verified reference configurations; their
-hardware validation is not the next milestone.
+The user reports the assembled Rev-D F405/SuperMini HAT matches the `My_Edits`
+PCB preserved by #130. Limited isolated tests are recorded in the initial
+bench record below, including ST-Link, LED, native USB CDC, local I2C, and a
+CrowPanel diagnostic UART round trip. PR #135 aligns the main `f405rg` startup
+pin map and records its limited startup bench check below. This does not
+validate telemetry, independent rail control, protection, or
+electrical/fabrication readiness. Keep remaining implementation and bench
+gates under issue #126.
+
+The startup/pin-alignment step is complete for this PR. The next firmware
+stage is telemetry work, tracked separately; do not begin that implementation
+as part of this closeout. Do not return to bench-validating the compact F103
+image or optimizing F103 flash usage for future features. The F103 compact and
+full-bench profiles remain build-verified reference configurations.
 
 The existing `f405rg` PlatformIO environment sets
 `STM32_ENABLE_BRINGUP_BENCH_COMMANDS=1`, so the F405 build includes the
 full-bench command set. No rollback of the compact F103 profile is needed to
-restore those commands. This does not establish that the F405 firmware matches
-the final Rev-D schematic or works on hardware. The user's `My_Edits` design
-is preserved, and initial isolated hardware tests are recorded below. Reconcile
-F405 pin ownership and firmware behavior against that design, then re-check
-the intended features on hardware. Track the remaining implementation and
-validation gates under issue #126.
+restore those commands. This does not establish full F405 hardware
+compatibility. The user's `My_Edits` design is preserved, selected startup pin
+ownership is aligned, and limited application startup observations are
+recorded below. Continue reconciling remaining firmware behavior and
+re-checking intended features on hardware. Track the remaining implementation
+and validation gates under issue #126.
 
 ### Issue #126 F405 transition checklist (source/build now vs board-required)
 
-Use this checklist to separate source/build review from the remaining
-board-required checks. Initial board observations are recorded below.
+Use this checklist to separate source/build review from the limited initial
+board observations below and the remaining board-required checks.
 
 **Can be checked now (source/build review only):**
 
@@ -44,14 +53,14 @@ board-required checks. Initial board observations are recorded below.
 - [ ] Keep `.net`, `ERC.rpt`, and `DRC.rpt` out of pass/fail evidence when they
   predate the preserved source set.
 
-**Board-required checks (bench execution required):**
+**Remaining board-required checks (beyond the limited tests below):**
 
 - [ ] Verify actual PCB routing continuity for the chosen UART4 loader path
   (`PC10 -> C3 GPIO0`, `PC11 <- C3 GPIO1`) and polarity/direction at pads.
-- [ ] Verify native F405 USB-C/USB FS bring-up on real hardware (enumeration,
-  CDC open/close, command channel stability).
-- [ ] Verify ST-Link SWD attach/recover flows (including recovery from invalid
-  application image and expected BOOT0/NRST behavior).
+- [ ] Extend native F405 USB-C/USB FS validation beyond the isolated CDC image
+  (clean restart, power sequencing, and command channel stability).
+- [ ] Verify ST-Link recovery from an invalid application image and expected
+  BOOT0/NRST behavior; attach and programming of isolated test images succeeded.
 - [ ] Verify custom UART4 loader protocol behavior on target hardware (enter,
   transfer, validate, recover).
 - [ ] Re-run ERC/DRC/netlist generation from the preserved source and review any
@@ -289,8 +298,8 @@ This closes the gap between "tickets closed" and "current hardware proven."
 | Target | Path | MCU | Role |
 |---|---|---|---|
 | HAT reference implementation (legacy) | `src/rev1/main.cpp` (`env:esp32dev`) | ESP32 (generic dev board) | Mature prototype of measurement/control logic. Wrong MCU for the current board — being superseded by STM32 — but it's the most complete implementation of several features and is the porting source for them. |
-| HAT controller-of-record | `stm32-bluepill-bringup/` | STM32F103C8T6 "Blue Pill" | The actual bench controller going forward per `platformio.ini`. Currently the least complete and doesn't build (issue #3). |
-| Rev-D F405 firmware target | `stm32-bluepill-bringup/` (`env:f405rg`) | STM32F405RGT6 | Migration target using the frozen Rev-D pin contract; startup-only bench check passed 2026-12-08 (outputs never enabled); not hardware-ready. |
+| Legacy HAT bench reference | `stm32-bluepill-bringup/` (`env:bluepill_f103c8`, `env:bluepill_f103c8_bench`) | STM32F103C8T6 "Blue Pill" | Compact and full-bench profiles are build-verified references; F103 optimization is not the next milestone. |
+| Rev-D F405 firmware target | `stm32-bluepill-bringup/` (`env:f405rg`) | STM32F405RGT6 | Startup/pin-alignment work is recorded in #135. The main image was flashed and startup-checked; later legacy `OUTPUT ON` changed software state and the P1.0 indicator path, not independently verified channel control. Not rail-control/protection qualified. |
 | Front-panel display, primary path | `crowpanel-43-bringup/` | ESP32-S3 (CrowPanel Advance 4.3") | Active development target for the display. Furthest along of the display paths. |
 | Front-panel display, secondary path | `src/rev1/display_main.cpp` (`env:display_board`) | ESP32-C6 (custom board) | Paused. Still at raw hardware bring-up (byte-swap/DC-invert diagnostics), predates the UDI UART standard. |
 
@@ -449,7 +458,7 @@ behavior and does not close any bench exit criterion.
 | Display → host command channel (`CMD:`/`ACK:`/`ERR:`/`EVT:`) | ⚠️ Expanded and in use | `stm32-bluepill-bringup/src/main.cpp` + `crowpanel-43-bringup/src/disp_link_slave.*` + `crowpanel-43-bringup/src/main.cpp` | Parser/framing is now wired to Setup UI flow: `OUTPUT`/`ILIM` write commands plus `GET OUTPUT`, `GET ILIM CH1|CH2`, `GET STATE`, and additive `GET CFGREC` readback commands with ACK/ERR/EVT parsing on the display. Fault transitions now emit immediate `EVT:FAULT TRIP` / `EVT:FAULT CLEAR` from the AW9523 interrupt path. Bench validation remains open. |
 | Bring-up diagnostics + recovery hints (Bucket 6) | ⚠️ In progress | `stm32-bluepill-bringup/src/main.cpp` | Startup and manual `DIAG` now emit compact contract/health snapshots (including Rev-C AW9523 fault-path mode) for repeatable bench log capture; richer recovery-path coverage remains open for follow-on work. |
 | Custom front-panel board (ESP32-C6) UDI + LVGL rewrite | ❌ Not started | `src/rev1/display_main.cpp` | Paused/secondary path. Needs the Phase 3 rewrite described in `docs/display-project/README.md` before it reaches parity with CrowPanel. |
-| STM32 F103 flash profiles and F405 transition baseline | ✅ F103 profiles and F405 target build-verified; F405 hardware validation pending | `stm32-bluepill-bringup/` | `bluepill_f103c8` is the compact F103 profile (bench-only shell commands disabled); `bluepill_f103c8_bench` retains the full bench shell. Their complete-image ceilings are 52,428 B and 65,536 B respectively, checked in CI with ELF-span cross-checks and checker unit tests. Reconciled builds measured 44,944 / 65,536 B PlatformIO flash and 2,000 B RAM for compact, and 52,236 / 65,536 B and 2,000 B RAM for full-bench; complete images were 45,264 B and 52,556 B. Compact-profile bench validation is intentionally not the next milestone. The `f405rg` environment enables the full bring-up command set, measured at 66,084 / 1,048,576 B flash and 6,428 / 131,072 B RAM after the Rev-D pin alignment; that image passed a startup-only bench check on 2026-12-08 (outputs never enabled). No source rollback is needed to restore commands hidden only in the compact F103 profile. Reconcile firmware pin ownership, intended features, and the custom loader against the actual Rev-D design under #126; build success is not schematic/PCB validation and runtime stack/heap headroom is unmeasured. |
+| STM32 F103 flash profiles and F405 transition baseline | ✅ F103 profiles and F405 target build-verified; startup/pin-alignment check completed for F405 | `stm32-bluepill-bringup/` | `bluepill_f103c8` is the compact F103 profile (bench-only shell commands disabled); `bluepill_f103c8_bench` retains the full bench shell. Their complete-image ceilings are 52,428 B and 65,536 B respectively, checked in CI with ELF-span cross-checks and checker unit tests. Reconciled builds measured 44,944 / 65,536 B PlatformIO flash and 2,000 B RAM for compact, and 52,236 / 65,536 B and 2,000 B RAM for full-bench; complete images were 45,264 B and 52,556 B. Compact-profile bench validation is intentionally not the next milestone. The `f405rg` environment enables the full bring-up command set, measured at 66,084 / 1,048,576 B flash and 6,428 / 131,072 B RAM after the Rev-D pin alignment; the 66,540-byte image passed OpenOCD verification and independent readback. Boot software state was OFF and AW P0.0/P0.5 read low; subsequent operator `OUTPUT ON` changed software state and likely saved `d9=ON`, but drove only the P1.0 indicator path. No meter or gate-level measurement verified channel state, and fault/protection qualification remains open. No source rollback is needed to restore commands hidden only in the compact F103 profile. PR #135 aligns selected F405 startup pin ownership; broader schematic/PCB reconciliation, telemetry, intended rail-control behavior, the custom loader, and runtime stack/heap headroom remain open under #126. |
 | CrowPanel host link transport (#93, Bucket 4) | ✅ Implemented; user-reported repeated powered/connected uploads | `crowpanel-43-bringup/src/disp_link_slave.cpp` (`DISP_LINK_SLAVE_USE_UART0 = 0`) | Default moved to UART1 (IO19/IO20) so the Blue Pill no longer shares UART0 with the CH340K programmer; requires the split-connector cable and K1 setting in `docs/DISPLAY_INTERFACE_STANDARD.md`. Current closeout evidence is user-reported repeated guarded uploads with CrowPanel + Blue Pill both connected and powered. Structured stress checks (wrong-target rejection, reset/recovery combinations, and explicit UART1 ACK/ERR round-trip capture) are still open follow-up evidence, not pass criteria for this closure. |
 
 ## Milestones and branches

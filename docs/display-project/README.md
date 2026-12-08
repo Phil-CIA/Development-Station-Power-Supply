@@ -18,8 +18,15 @@ The display effort is now on **two paths with a defined priority**:
 
 Use FNIRSI DPS-150 / IPS3608 as visual references for an original, touch-first
 800x480 interface. Our CH1 +5V and CH2 +3.3V rails remain fixed; users edit
-current limits, not voltage or a manual CV/CC selector. One master OUTPUT
-control serves both rails. Automatic CV/CC indication is conditional on
+current limits, not voltage or a manual CV/CC selector. The confirmed
+[#128](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/128)
+contract supersedes the earlier shared OUTPUT toggle: Main is STOP ALL only,
+each channel's Detail screen owns its ON/OFF, both channels may be on, and
+Setup cannot enable outputs. D9 remains separate. Unknown/error state must
+not appear as confirmed OFF, and command ACK is not measured rail-state
+evidence. Partial implementation remains parked pending reconciliation and
+bench verification; this paragraph does not claim the behavior is shipped.
+Automatic CV/CC indication is conditional on
 proven hardware behavior, not just a software threshold comparison.
 
 The user-selected Main layout has side-by-side CH1/CH2 cards with large
