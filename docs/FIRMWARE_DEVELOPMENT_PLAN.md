@@ -10,28 +10,27 @@ branch, PR, and merge each item below.
 The user reports the assembled Rev-D F405/SuperMini HAT matches the `My_Edits`
 PCB preserved by #130. Limited isolated tests are recorded in the initial
 bench record below, including ST-Link, LED, native USB CDC, local I2C, and a
-CrowPanel diagnostic UART round trip. These do not validate the full F405
-application, rail control, protection, or electrical/fabrication readiness.
-The existing main `f405rg` application has known pin conflicts; do not flash
-it as-is. Reconcile F405 pin ownership and firmware behavior against the
-preserved board design and keep remaining implementation and bench gates under
-issue #126.
+CrowPanel diagnostic UART round trip. PR #135 aligns the main `f405rg` startup
+pin map and records its limited startup bench check below. This does not
+validate telemetry, independent rail control, protection, or
+electrical/fabrication readiness. Keep remaining implementation and bench
+gates under issue #126.
 
-The user has selected the Rev-D STM32F405 transition as the next firmware
-activity. Do not block that work on bench-validating the compact F103 image or
-continue optimizing F103 flash usage for future features. The F103 compact and
-full-bench profiles remain build-verified reference configurations; their
-hardware validation is not the next milestone.
+The startup/pin-alignment step is complete for this PR. The next firmware
+stage is telemetry work, tracked separately; do not begin that implementation
+as part of this closeout. Do not return to bench-validating the compact F103
+image or optimizing F103 flash usage for future features. The F103 compact and
+full-bench profiles remain build-verified reference configurations.
 
 The existing `f405rg` PlatformIO environment sets
 `STM32_ENABLE_BRINGUP_BENCH_COMMANDS=1`, so the F405 build includes the
 full-bench command set. No rollback of the compact F103 profile is needed to
-restore those commands. This does not establish that the F405 firmware matches
-the final Rev-D schematic or works on hardware. The user's `My_Edits` design
-is preserved, and initial isolated hardware tests are recorded below. Reconcile
-F405 pin ownership and firmware behavior against that design, then re-check
-the intended features on hardware. Track the remaining implementation and
-validation gates under issue #126.
+restore those commands. This does not establish full F405 hardware
+compatibility. The user's `My_Edits` design is preserved, selected startup pin
+ownership is aligned, and limited application startup observations are
+recorded below. Continue reconciling remaining firmware behavior and
+re-checking intended features on hardware. Track the remaining implementation
+and validation gates under issue #126.
 
 ### Issue #126 F405 transition checklist (source/build now vs board-required)
 
@@ -102,6 +101,173 @@ verification, output-safe states, fault protection, C3 and UART4 loader,
 recovery, USB power sequencing, and fresh ERC/DRC. Refer to issue #126;
 these partial observations do not close its implementation or release gates.
 
+### Rev-D F405 startup and pin alignment (`firmware/revd-f405-full-image`)
+
+The main `f405rg` application's pin map now matches a KiCad 10.0.6 netlist
+export of the committed `DSP-Regulator-HAT-Rev_D_My_Edits.kicad_sch` (U1):
+
+| Firmware symbol | Before | Now | Schematic net |
+|---|---|---|---|
+| `PIN_AW9523_INT` | PC4 | PB14 (pad 35) | `AW9523_INT` → J18 pin 4 (regulator I2C connector) |
+| `PIN_STATUS_LED` | PC13 heartbeat | PB12 (pad 33), not driven | `Status_LED` → D12 WS2812B DIN; PC13 goes only to J19 pin 8 |
+| `PIN_ISET_5V` / `PIN_ISET_3V3` | PA0 / PA1 | unused (`-1`) | no-connect; CH1/CH2 enables are AW9523 P0.0/P0.5 |
+| `PIN_SR_LATCH` | PA4 | unused (`-1`) | no-connect; Rev-D has no shift register |
+
+Unused pins are guarded rather than configured, and the heartbeat toggle is
+F103-only. The boot output policy is board-scoped (`BOOT_FORCES_OUTPUT_OFF`):
+the F405 always starts with outputs OFF, keeping a saved `d9=ON` in flash
+without re-applying it (`output: boot default OFF ...` is logged); the F103
+still restores the saved state exactly as on `main`.
+
+Rev-D has no shift register, so the legacy SR fallbacks now fail explicitly
+instead of updating `g_sr_state` without a hardware write:
+`srShiftOut16`, `setD9PathEnabled`, `setRangePairEnabled`, `setQ3OnlyEnabled`,
+`setQ9OnlyEnabled` and `flashD9Led` return `false` when neither the AW9523
+nor a latch pin is available (AW9523 write failures also return `false`).
+`CMD:OUTPUT ON` then replies `ERR:OUTPUT ON backend fail` with software state
+and saved config unchanged; `CMD:OUTPUT OFF` replies `ERR:OUTPUT OFF backend
+fail` but still records OFF. `SRTEST` reports that no latch exists, `QSEQ`
+aborts at the first failed step, and `QSTATE` no longer prints cached SR
+bits as hardware state. `CMD:GET STATE` reports `CH2=NA` on Rev-D because
+the SR cache does not track CH2 there (telemetry `ch2_enabled` keeps using
+output state plus measured 3V3 voltage). On the F103 the success path is
+unchanged; only AW9523 write failures now return `ERR:` instead of `ACK:`.
+The AW9523 P1.0 blink sequence used by `D9FLASH`/`AWHB`
+(`src/aw_p10_heartbeat.h`) returns failure on mode-setup, write or restore
+errors, always attempts the P1 restore, logs `FAIL P1.0 restore` when it
+fails, and prints `heartbeat complete` only on full success. `flashD9Led()`
+and `runAwP10Heartbeat()` delegate to `aw_p10::flashD9` /
+`aw_p10::runHeartbeatIfPresent` in the same header, so an AW failure is
+returned (logged `d9: FAIL aw95xx P1.0 flash sequence`) and never replaced by
+the SR fallback. Policy decisions (`src/control_policy.h`) and these
+AW wrapper paths (with a fake AW backend) are covered by
+`pio test -e native` (`test/`, run in CI).
+
+CALSET parsing, `INADIAG`, the 500 ms telemetry period, and the #134 CrowPanel
+transport are unchanged. Only `src/main.cpp` is compiled; `main()` comes from
+the Arduino framework and calls `setup()`/`loop()`. Two clean builds gave the
+same 66,540-byte image. That image was flashed and startup-checked on
+2026-12-08 (see the bench record below).
+
+External flash at boot: `runFlashBringupTest()` runs on every boot and
+erases/programs the 4 KB W25Q128 sector at `0x001000` (`FLASH_TEST_ADDR`,
+32-byte pattern). Saved configuration is in a separate sector at `0x002000`
+(`FLASH_CFG_ADDR`). Boot writes the config sector only when the test passes
+and the stored record is missing or invalid (`initPersistentConfigAtBoot`
+then saves defaults). Anything else stored in `0x001000–0x001FFF` is lost on
+every boot.
+
+Bench procedure for the first flash (run 2026-12-08; results below):
+
+1. Boot with loads disconnected. Record the console boot log, including the
+   flash JEDEC/PASS lines, `[CFG] REC ...`, and the output boot line.
+2. Software state: from the CrowPanel/UDI link, send normal application
+   requests (`CMD:GET OUTPUT`, `CMD:GET STATE`, `CMD:GET CFGREC`) and record
+   the `ACK:` replies and telemetry. Do not use `ACK:DIAG` as evidence.
+3. AW9523 register readback: on the bench console, run `QSTATE`, which only
+   reads P0 config/output (`range: p0=0x.. c0=0x..`). Expect P0.0 and P0.5
+   low after boot. Do not use `AWMODE` here: it writes the GPIO/push-pull mode
+   registers before printing. There is no read-only P1.0 (indicator) command
+   yet; record that as not verified. If `QSTATE` prints `range: FAIL ...`, the
+   AW9523 was not reached and there is no register evidence.
+4. Measured channel state: with a meter, record CH1 and CH2 output voltages
+   and the U2/U4 `~ON/OFF` gate levels. Treat this separately from steps 2–3.
+5. Do not use legacy `OUTPUT ON`/`D9ON` as proof of independent channel
+   control: they drive only the P1.0 indicator path (#128). Independent CH1/CH2
+   control belongs to the per-channel OUTPUT PR.
+6. Do not force fault inputs until AW9523 INT routing to PB14 is confirmed
+   (see the open items below).
+
+#### Bench record: first F405 flash (2026-12-08)
+
+Image: `f405rg` from `23c5577` (firmware at `a3e212d`), `firmware.bin`
+66,540 B, SHA-256
+`DB9CE7768D096C6B83B6A5FF8342B90CBD6D8558C42B0E24F6F850075BF49D32`.
+Flashed over ST-Link V2 (V2J37S7) with OpenOCD 0.12.0 (xPack, PlatformIO
+`tool-openocd` 3.1200.0) using `program <bin> 0x08000000 verify reset exit`:
+`Verified OK`. An independent ST-Link readback of the first 66,540 B gave the
+same SHA-256. The agent did not run `OUTPUT ON`, `D9ON`, `AWHB`, `D9FLASH`,
+forced faults, wiring changes, or CrowPanel flashing (see the operator
+`OUTPUT ON` note below).
+
+Before flashing (preserved outside the repo, folder
+`_preservation/DSPS-f405-preflash-20261208T0800`):
+
+- The previous image was byte-identical to the 2026-12-04 `f405rg` build
+  (SHA-256 `677D77E1…`, 67,252 B). A full 1 MiB internal-flash dump was saved.
+  MCU: IDCODE `0x100f6413`, 1024 KB, RDP level 0.
+- The core was found debug-halted (PC in `HAL_GetTick` via
+  `i2c_master_write`, no fault latched). The CrowPanel had last seen a frame
+  about 3.9 days earlier. The read session resumed it; USB CDC stayed hung
+  until the reflash re-enumerated it.
+- External flash could not be dumped raw. The old image's RAM showed it had
+  found no record at its 2026-12-04 boot and saved defaults to `0x002000`
+  (`d9=OFF`, both rails gain 1.0 / offset 0). That is the record the new image
+  then loaded.
+
+Results:
+
+| Check | Result |
+| --- | --- |
+| Native USB | Re-enumerated as `0483:5740` (same serial). Observed: a session opened with DTR low got no output, even for `HELP`; a session with DTR asserted got replies to every command. |
+| Boot log | Startup lines were printed before the host could open the port and were not captured. Boot results were instead read from RAM over ST-Link: flash test PASS (1 run); config recovery OK with no defaults written (`0x002000` not rewritten); AW9523 initialised; `g_output_enabled=0`. |
+| Console (read-only) | `CFGSHOW`: `d9=OFF`, 5V/3V3 gain 1.0 / offset 0. `DIAG`: `diag:fault-awint`, `st f=PASS aw=PASS aht=PASS Vin=11.31 Iin=124.44`. `AWPROBE`: ACK at 0x58. |
+| Software state | CrowPanel Setup refresh (08:35): `ACK:OUTPUT OFF`, `ACK:ILIM CH1 2500`, `ACK:ILIM CH2 1500` (RAM defaults). `GET STATE`/`GET CFGREC` (08:54, after the operator's `OUTPUT ON`, see below): `ACK:STATE O=ON D9=ON CH2=NA F=TRIP` and `ACK:CFGREC R=O D=0 S=0`. These replies show config load OK, with no defaults and nothing saved at boot. |
+| AW9523 register readback | `QSTATE`: `p0=0x00 c0=0xC0`, so P0.0 (CH1/Q3) and P0.5 (CH2/Q9) are outputs driven low; P0.6/P0.7 are inputs. P1.0 (indicator) has no read-only command and was not verified. |
+| Measured channel state | INA3221 only (no meter): `INADIAG` 5V and 3V3 rail bus 0.000 V; telemetry V5/V3 0–8 mV. U2/U4 `~ON/OFF` gate levels were not measured. |
+| CrowPanel UART | 13 frames in about 6.5 s (500 ms cadence), 0 frame errors, extended frames; `st=0x30` (both CV, neither enabled). CrowPanel firmware unchanged (`6ddbf19`, #134). |
+
+Observation (unresolved, not a regression): the AW9523 fault-sum inputs
+P0.6/P0.7 read active. The new image sampled them once at boot and sent one
+`EVT:FAULT TRIP` (`g_fault_sum_active=1`), so telemetry reports `pf=0x50`
+(CH1+CH2 OCP). The previous image reported the same `pf=0x50` and last event
+`FAULT TRIP` before the flash. Whether this is a real fault, an idle level, or a
+routing artefact belongs with the INT-routing item below; no fault was forced
+or cleared.
+
+After the startup check (between 08:35 and 08:50), the operator
+intentionally sent `OUTPUT ON` twice from the CrowPanel UI; the agent did not
+send it. The USART3 RX ring held `CMD:OUTPUT ON\n` twice. Effects:
+
+- Software: `g_output_enabled=1` and RAM `d9_path_enabled=1`.
+- Saved config: `applyOutputCommand` calls `savePersistentConfig`, so the
+  `0x002000` record very likely now holds `d9=ON`. The sector was not read
+  back. On the next F405 boot, `BOOT_FORCES_OUTPUT_OFF` keeps outputs OFF.
+- Measured: rails unchanged (INA3221 V5/V3 0–8 mV, `st=0x30`, `pf=0x50`). On
+  Rev-D this path drives only the AW P1.0 indicator.
+
+The CrowPanel application never sends `GET STATE`/`GET CFGREC`, and its
+console has no raw passthrough. With operator approval, both requests were
+injected with OpenOCD:
+
+- The core was halted.
+- The script checked that the `SerialU3` RX ring was empty (`rx_head == rx_tail
+  == 0`) and that `g_udi_line_len == 0`.
+- It wrote `CMD:GET STATE\nCMD:GET CFGREC\n` (29 B) into `_rx_buffer`
+  (`0x20001318`), advanced `rx_head` (`0x2000140C`) to 29, and resumed.
+
+The unmodified `pollUdiCommands`/`handleUdiCommandLine` path consumed the bytes
+(`rx_tail` = 29) and the replies arrived on the CrowPanel console as
+`udi ack: ...`. Frames continued with 0 errors. Evidence:
+`postcheck_get_inject_openocd.log`, `inject_udi_get.tcl`,
+`postcheck_get_state_cfgrec_crowpanel.log`.
+
+Open items before later PRs:
+
+- The repo's Rev-C regulator schematic routes AW9523 `~INT` only to R43
+  (10 kΩ pull-up); its J6 carries SDA/SCL/GND. Confirm whether the fitted
+  regulator board brings INT to the HAT's J18 pin 4. Without it, PB14 idles
+  high and fault changes are sampled only once at boot.
+- AW9523 P1.0 drives a yellow indicator LED only (D15 in the repo schematic,
+  called D9 in bench docs). CH2 is P0.5 → Q9 → U4 `~ON/OFF`. Per #128, CH2
+  control must not call `setD9PathEnabled`; the indicator needs its own owner
+  in the per-channel OUTPUT PR. Operator intent (2026-12-08): D9 is only a
+  heartbeat LED, a visual comms indicator for the main board. It is not an
+  output-state indicator, so `OUTPUT ON/OFF` should stop driving it and stop
+  persisting `d9_path_enabled`.
+- PB12 (WS2812B DIN) is left at its reset state (floating input); decide
+  whether to hold it low or drive D12/D13 deliberately.
+
 This was built by reading the actual firmware source in all four targets
 (not just the design docs), so the status column reflects what the code
 does today, not what a doc says it should do.
@@ -133,7 +299,7 @@ This closes the gap between "tickets closed" and "current hardware proven."
 |---|---|---|---|
 | HAT reference implementation (legacy) | `src/rev1/main.cpp` (`env:esp32dev`) | ESP32 (generic dev board) | Mature prototype of measurement/control logic. Wrong MCU for the current board — being superseded by STM32 — but it's the most complete implementation of several features and is the porting source for them. |
 | Legacy HAT bench reference | `stm32-bluepill-bringup/` (`env:bluepill_f103c8`, `env:bluepill_f103c8_bench`) | STM32F103C8T6 "Blue Pill" | Compact and full-bench profiles are build-verified references; F103 optimization is not the next milestone. |
-| Rev-D F405 firmware target | `stm32-bluepill-bringup/` (`env:f405rg`) | STM32F405RGT6 | Build-verified migration target; isolated test images exercised selected hardware paths, but the main application was not used and has known pin conflicts. Reconcile before application-level validation; not hardware-qualified. |
+| Rev-D F405 firmware target | `stm32-bluepill-bringup/` (`env:f405rg`) | STM32F405RGT6 | Startup/pin-alignment work is recorded in #135. The main image was flashed and startup-checked; later legacy `OUTPUT ON` changed software state and the P1.0 indicator path, not independently verified channel control. Not rail-control/protection qualified. |
 | Front-panel display, primary path | `crowpanel-43-bringup/` | ESP32-S3 (CrowPanel Advance 4.3") | Active development target for the display. Furthest along of the display paths. |
 | Front-panel display, secondary path | `src/rev1/display_main.cpp` (`env:display_board`) | ESP32-C6 (custom board) | Paused. Still at raw hardware bring-up (byte-swap/DC-invert diagnostics), predates the UDI UART standard. |
 
@@ -292,7 +458,7 @@ behavior and does not close any bench exit criterion.
 | Display → host command channel (`CMD:`/`ACK:`/`ERR:`/`EVT:`) | ⚠️ Expanded and in use | `stm32-bluepill-bringup/src/main.cpp` + `crowpanel-43-bringup/src/disp_link_slave.*` + `crowpanel-43-bringup/src/main.cpp` | Parser/framing is now wired to Setup UI flow: `OUTPUT`/`ILIM` write commands plus `GET OUTPUT`, `GET ILIM CH1|CH2`, `GET STATE`, and additive `GET CFGREC` readback commands with ACK/ERR/EVT parsing on the display. Fault transitions now emit immediate `EVT:FAULT TRIP` / `EVT:FAULT CLEAR` from the AW9523 interrupt path. Bench validation remains open. |
 | Bring-up diagnostics + recovery hints (Bucket 6) | ⚠️ In progress | `stm32-bluepill-bringup/src/main.cpp` | Startup and manual `DIAG` now emit compact contract/health snapshots (including Rev-C AW9523 fault-path mode) for repeatable bench log capture; richer recovery-path coverage remains open for follow-on work. |
 | Custom front-panel board (ESP32-C6) UDI + LVGL rewrite | ❌ Not started | `src/rev1/display_main.cpp` | Paused/secondary path. Needs the Phase 3 rewrite described in `docs/display-project/README.md` before it reaches parity with CrowPanel. |
-| STM32 F103 flash profiles and F405 transition baseline | ✅ F103 profiles and F405 target build-verified; selected F405 hardware paths tested with isolated images | `stm32-bluepill-bringup/` | `bluepill_f103c8` is the compact F103 profile (bench-only shell commands disabled); `bluepill_f103c8_bench` retains the full bench shell. Their complete-image ceilings are 52,428 B and 65,536 B respectively, checked in CI with ELF-span cross-checks and checker unit tests. Reconciled builds measured 44,944 / 65,536 B PlatformIO flash and 2,000 B RAM for compact, and 52,236 / 65,536 B and 2,000 B RAM for full-bench; complete images were 45,264 B and 52,556 B. Compact-profile bench validation is intentionally not the next milestone. The `f405rg` environment enables the full bring-up command set, measured at 66,252 / 1,048,576 B flash and 6,428 / 131,072 B RAM. Isolated test images exercised selected hardware paths; the main application was not flashed because of known pin conflicts. No source rollback is needed to restore commands hidden only in the compact F103 profile. Reconcile firmware pin ownership, intended features, and the custom loader against the actual Rev-D design under #126; build success is not schematic/PCB validation and runtime stack/heap headroom is unmeasured. |
+| STM32 F103 flash profiles and F405 transition baseline | ✅ F103 profiles and F405 target build-verified; startup/pin-alignment check completed for F405 | `stm32-bluepill-bringup/` | `bluepill_f103c8` is the compact F103 profile (bench-only shell commands disabled); `bluepill_f103c8_bench` retains the full bench shell. Their complete-image ceilings are 52,428 B and 65,536 B respectively, checked in CI with ELF-span cross-checks and checker unit tests. Reconciled builds measured 44,944 / 65,536 B PlatformIO flash and 2,000 B RAM for compact, and 52,236 / 65,536 B and 2,000 B RAM for full-bench; complete images were 45,264 B and 52,556 B. Compact-profile bench validation is intentionally not the next milestone. The `f405rg` environment enables the full bring-up command set, measured at 66,084 / 1,048,576 B flash and 6,428 / 131,072 B RAM after the Rev-D pin alignment; the 66,540-byte image passed OpenOCD verification and independent readback. Boot software state was OFF and AW P0.0/P0.5 read low; subsequent operator `OUTPUT ON` changed software state and likely saved `d9=ON`, but drove only the P1.0 indicator path. No meter or gate-level measurement verified channel state, and fault/protection qualification remains open. No source rollback is needed to restore commands hidden only in the compact F103 profile. PR #135 aligns selected F405 startup pin ownership; broader schematic/PCB reconciliation, telemetry, intended rail-control behavior, the custom loader, and runtime stack/heap headroom remain open under #126. |
 | CrowPanel host link transport (#93, Bucket 4) | ✅ Implemented; user-reported repeated powered/connected uploads | `crowpanel-43-bringup/src/disp_link_slave.cpp` (`DISP_LINK_SLAVE_USE_UART0 = 0`) | Default moved to UART1 (IO19/IO20) so the Blue Pill no longer shares UART0 with the CH340K programmer; requires the split-connector cable and K1 setting in `docs/DISPLAY_INTERFACE_STANDARD.md`. Current closeout evidence is user-reported repeated guarded uploads with CrowPanel + Blue Pill both connected and powered. Structured stress checks (wrong-target rejection, reset/recovery combinations, and explicit UART1 ACK/ERR round-trip capture) are still open follow-up evidence, not pass criteria for this closure. |
 
 ## Milestones and branches

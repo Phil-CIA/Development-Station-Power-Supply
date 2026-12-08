@@ -22,9 +22,9 @@ ACKs, and a CrowPanel diagnostic UART round trip. The findings and evidence
 limits are recorded in the [F405 bench
 record](docs/FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-initial-bench-record).
 They do not establish full-application compatibility, rail control, protection,
-or electrical/fabrication qualification. Firmware-to-PCB pin and connector
-mismatches remain open under #126; do not flash the existing main `f405rg`
-application image as-is.
+or electrical/fabrication qualification. PR #135 aligns the main `f405rg`
+startup pin map and records its limited startup check; remaining firmware-to-PCB
+and connector gates stay open under #126.
 
 The project has shifted to a bring-up-first path.
 
@@ -58,14 +58,12 @@ Current power-hardware status:
 - **Rev-D HAT is a hardware-first deliverable:** bare STM32F405RG LQFP64 plus the actual Teyleten Robot ESP32-C3 SuperMini are selected. The October 15 decisions in [#126](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/126) select native F405 USB CDC replacing CH340, a separate custom F405 loader over UART4 (PC10 TX to C3 GPIO0 RX; PC11 RX from GPIO1 TX), and independent ST-Link recovery. They supersede the October 13-14 USB-deferred/bare-MINI-1U proposals. The manually maintained `My_Edits` schematic, project and PCB are preserved under `hardware/kicad/dsp-regulator-hat-rev-d-full/`; the historical partial starter is not a substitute. Firmware pin alignment, electrical/footprint qualification, PCB/DRC, and remaining bench validation are open under #126; existing-indicator policy is [#125](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/125). See `docs/HAT_CONTROLLER_EVALUATION.md` for the reconciliation and historical review boundary. Limited bench observations above do not establish fabrication readiness.
 - `docs/DEV_STATION_HANDOFF_2026-08-14.md` is historical Rev-B/C context, not the current Rev-D restart checklist.
 
-**Immediate firmware priority (2026-12-08):** The next controller work is the
-Rev-D STM32F405 transition. Do not spend bench time validating the compact F103
-profile or continue optimizing F103 flash usage for future features. The F405
-build already enables the full bring-up command set; isolated test images have
-demonstrated limited hardware paths, not compatibility of the full application.
-Reconcile firmware against the actual assembled Rev-D hardware and re-verify
-behavior through reviewed bench steps. See `docs/FIRMWARE_DEVELOPMENT_PLAN.md`
-and issue #126.
+**Immediate firmware priority (2026-12-08):** The Rev-D F405 startup/pin-alignment
+stage is recorded in PR #135. The next firmware stage is telemetry work, tracked
+separately; the limited startup evidence does not establish telemetry, rail
+control, protection, or electrical/fabrication qualification. Do not return to
+F103 profile optimization. See `docs/FIRMWARE_DEVELOPMENT_PLAN.md` and issue
+#126 for remaining gates.
 
 ## Hardware scope in this repo
 
