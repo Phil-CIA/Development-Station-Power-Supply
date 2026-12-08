@@ -10,12 +10,10 @@
 #define DISP_LINK_SLAVE_USE_UART0 0
 #endif
 
-// UART1 wiring to HAT (CrowPanel side of HY2.0-4P UART1-OUT, K1=0,1):
-// Live probe result on this session:
-//   IO19 = RX, IO20 = TX.
-// The earlier reversed mapping was not receiving frames.
-constexpr int      kUartRxPin = 19;
-constexpr int      kUartTxPin = 20;
+// In the current Rev-D bench setup, the HAT TX signal is observed on IO20.
+// Use the opposite CrowPanel UART1 GPIO assignment for this host wiring.
+constexpr int      kUartRxPin = 20;
+constexpr int      kUartTxPin = 19;
 constexpr uint32_t kUartBaud  = 115200;
 
 namespace disp_link_slave {
@@ -178,7 +176,7 @@ void begin() {
   if (s_begun) return;
 
   if (kTransportMode == TransportMode::Uart1) {
-    // Bring up UART1 on IO19(RX)/IO20(TX). IO19/IO20 are the S3's USB-Serial-JTAG
+    // Bring up UART1 on IO20(RX)/IO19(TX). IO19/IO20 are the S3's USB-Serial-JTAG
     // D-/D+ pads at boot; release them from USB-JTAG so the UART peripheral can
     // drive them. Without this, IO19/IO20 are held by the USB-JTAG block and the
     // UART RX line reads as a floating-high constant.
