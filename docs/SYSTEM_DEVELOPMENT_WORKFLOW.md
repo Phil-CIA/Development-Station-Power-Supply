@@ -90,8 +90,8 @@ work — ask if you want this done now.
 The one-time repository cleanup is complete as of 2026-10-12. PRs
 [#113](https://github.com/Phil-CIA/Development-Station-Power-Supply/pull/113)
 through [#119](https://github.com/Phil-CIA/Development-Station-Power-Supply/pull/119)
-record the preservation and recovery work (#115 remains open for live
-STM32 flash-headroom work). Obsolete branches and worktrees were retired
+record the preservation and recovery work (#115 subsequently merged).
+Obsolete branches and worktrees were retired
 after preserving unmerged ideas; active worktrees remain in use.
 
 Going forward:
@@ -128,13 +128,42 @@ git fetch origin tag archive/<b>
 git switch -c <b> archive/<b>
 ```
 
-## Firmware build check (recommended, not yet added)
+## Session lifecycle and dormant-work restart
 
-There is currently no CI. Recommended minimal addition once the workflow
-above is in place: a GitHub Actions workflow that runs
-`pio run` for each PlatformIO environment in `platformio.ini` on every PR,
-so a PR that doesn't compile is caught before merge. This is scoped as a
-separate task — flag if you want it added next.
+- Keep one focused session/branch per reviewable task. Park future work in
+  issues instead of keeping a worktree open for every possible task.
+- After a long pause or hardware change, start from freshly verified
+  `origin/main` with a compact kickoff: source commit, board revision and
+  physical state, relevant issues/docs, unresolved gates, and one next task.
+  An old local `main` or old transcript is not the current baseline.
+- Rebase only if the old change is still coherent. Otherwise preserve it,
+  then port selected relevant pieces into a fresh branch; do not merge an
+  entire stale worktree merely to recover an idea.
+- Before retirement, inspect live tracked/staged/untracked changes,
+  relevant ignored captures, stashes, local commits, and session artifacts
+  in the owning workspace. App diff summaries, idle status, and archive
+  tags alone cannot prove that all local work is preserved.
+- Verify recovery of unique material before archiving. Preserve existing
+  archive tags; they cover committed files, not dirty or session-only work.
+  Label old bench evidence with its board revision rather than treating it
+  as validation of a new board.
+- Archive only after explicit selection and preservation checks. App
+  archival retains chat history but removes the worktree and its session
+  automation. Check Agent merge/automation state and nested children first;
+  never force-remove dirty worktrees or bypass app ownership restrictions.
+- Idle chats do not consume model tokens merely by remaining open. Resuming
+  a chat can process retained/compacted context; exact costs depend on the
+  model, caching, and billing rules. Worktrees are Git/filesystem state,
+  not model context. Keep durable truth in docs/issues rather than copying
+  full transcripts into new sessions.
+
+## Firmware build checks
+
+`.github/workflows/platformio-build.yml` runs on main pushes and PRs, with
+manual dispatch available. It builds the root display target, CrowPanel,
+both maintained F103 profiles, and F405. It also tests the STM32 size-budget
+checker and enforces F103 image/RAM budgets. CI build success is not evidence
+of board compatibility or bench validation.
 
 ## Definition of done for a merged PR
 
