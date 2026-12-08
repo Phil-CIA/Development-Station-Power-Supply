@@ -126,9 +126,13 @@ unchanged; only AW9523 write failures now return `ERR:` instead of `ACK:`.
 The AW9523 P1.0 blink sequence used by `D9FLASH`/`AWHB`
 (`src/aw_p10_heartbeat.h`) returns failure on mode-setup, write or restore
 errors, always attempts the P1 restore, logs `FAIL P1.0 restore` when it
-fails, and prints `heartbeat complete` only on full success. Policy decisions
-(`src/control_policy.h`) and the blink sequence (with a fake AW backend) are
-covered by `pio test -e native` (`test/`, run in CI).
+fails, and prints `heartbeat complete` only on full success. `flashD9Led()`
+and `runAwP10Heartbeat()` delegate to `aw_p10::flashD9` /
+`aw_p10::runHeartbeatIfPresent` in the same header, so an AW failure is
+returned (logged `d9: FAIL aw95xx P1.0 flash sequence`) and never replaced by
+the SR fallback. Policy decisions (`src/control_policy.h`) and these
+AW wrapper paths (with a fake AW backend) are covered by
+`pio test -e native` (`test/`, run in CI).
 
 CALSET parsing, `INADIAG`, the 500 ms telemetry period, and the #134 CrowPanel
 transport are unchanged. Only `src/main.cpp` is compiled; `main()` comes from
