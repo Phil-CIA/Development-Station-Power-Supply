@@ -4,6 +4,7 @@
 #include <string.h>
 #include <Adafruit_AW9523.h>
 
+#include "aw_p10_heartbeat.h"
 #include "control_policy.h"
 
 #if defined(FIRMWARE_BOARD_F405RG)
@@ -267,7 +268,7 @@ void runQ9ElectricalDiagnostic();
 void printRangePairStates();
 void runRangePairSequence();
 void captureRangeSequenceSnapshot(const char* step);
-void runAwP10Heartbeat(uint8_t blinks, uint16_t on_ms, uint16_t off_ms);
+bool runAwP10Heartbeat(uint8_t blinks, uint16_t on_ms, uint16_t off_ms);
 bool aw95xxSetP0MaskOutputMode(uint8_t mask);
 bool aw95xxWriteP0Mask(uint8_t mask, bool high, uint8_t& out_after);
 bool aw95xxEnsureGpioPushPull();
@@ -847,36 +848,28 @@ bool aw95xxWriteP10(bool high) {
   return bit_set == high;
 }
 
-void runAwP10Heartbeat(uint8_t blinks, uint16_t on_ms, uint16_t off_ms) {
-  if (!i2cPing(AW95XX_ADDR_ACTIVE)) {
-    logConsole("aw95xx: 0x58 not responding");
-    return;
-  }
-
+struct AwP10HardwareBackend {
   uint8_t saved_cfg = 0;
   uint8_t saved_out = 0;
-  if (!aw95xxSetP10OutputMode(saved_cfg, saved_out)) {
-    logConsole("aw95xx: failed to set P1.0 output mode");
-    return;
-  }
 
-  for (uint8_t i = 0; i < blinks; i++) {
-    if (!aw95xxWriteP10(true)) {
-      logConsole("aw95xx: write fail during heartbeat ON");
-      break;
-    }
-    delay(on_ms);
-    if (!aw95xxWriteP10(false)) {
-      logConsole("aw95xx: write fail during heartbeat OFF");
-      break;
-    }
-    delay(off_ms);
+  bool enterOutputMode() { return aw95xxSetP10OutputMode(saved_cfg, saved_out); }
+  bool write(bool high) { return aw95xxWriteP10(high); }
+  bool restore() {
+    const bool out_ok = i2cWriteReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_OUTPUT_P1, saved_out);
+    const bool cfg_ok = i2cWriteReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_CONFIG_P1, saved_cfg);
+    return out_ok && cfg_ok;
   }
+  void wait(uint16_t ms) { delay(ms); }
+  void log(const char* msg) { logConsole(msg); }
+};
 
-  // Restore pre-test state.
-  i2cWriteReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_OUTPUT_P1, saved_out);
-  i2cWriteReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_CONFIG_P1, saved_cfg);
-  logConsole("aw95xx: P1.0 heartbeat complete");
+bool runAwP10Heartbeat(uint8_t blinks, uint16_t on_ms, uint16_t off_ms) {
+  if (!i2cPing(AW95XX_ADDR_ACTIVE)) {
+    logConsole("aw95xx: 0x58 not responding");
+    return false;
+  }
+  AwP10HardwareBackend hw;
+  return aw_p10::runHeartbeat(hw, blinks, on_ms, off_ms);
 }
 
 void printInaReading(const Ina3221Reading& reading, const char* label) {
@@ -1524,7 +1517,7 @@ void handleCommand(const String& cmd_in) {
   }
 
   if (cmd == "AWHB") {
-    runAwP10Heartbeat(8, 200, 200);
+    (void)runAwP10Heartbeat(8, 200, 200);
     return;
   }
 
@@ -1712,7 +1705,10 @@ bool srShiftOut16(uint16_t value) {
 bool flashD9Led(uint8_t blinks, uint16_t on_ms, uint16_t off_ms) {
   if (i2cPing(AW95XX_ADDR_ACTIVE)) {
     logConsole("d9: using aw95xx P1.0 backend");
-    runAwP10Heartbeat(blinks, on_ms, off_ms);
+    if (!runAwP10Heartbeat(blinks, on_ms, off_ms)) {
+      logConsole("d9: FAIL aw95xx P1.0 flash sequence");
+      return false;
+    }
     return true;
   }
 

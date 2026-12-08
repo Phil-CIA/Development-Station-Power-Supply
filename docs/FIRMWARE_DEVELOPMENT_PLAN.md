@@ -123,13 +123,17 @@ bits as hardware state. `CMD:GET STATE` reports `CH2=NA` on Rev-D because
 the SR cache does not track CH2 there (telemetry `ch2_enabled` keeps using
 output state plus measured 3V3 voltage). On the F103 the success path is
 unchanged; only AW9523 write failures now return `ERR:` instead of `ACK:`.
-The policy decisions live in Arduino-free `src/control_policy.h` and are
-covered by `pio test -e native` (`test/test_control_policy`, run in CI).
+The AW9523 P1.0 blink sequence used by `D9FLASH`/`AWHB`
+(`src/aw_p10_heartbeat.h`) returns failure on mode-setup, write or restore
+errors, always attempts the P1 restore, logs `FAIL P1.0 restore` when it
+fails, and prints `heartbeat complete` only on full success. Policy decisions
+(`src/control_policy.h`) and the blink sequence (with a fake AW backend) are
+covered by `pio test -e native` (`test/`, run in CI).
 
 CALSET parsing, `INADIAG`, the 500 ms telemetry period, and the #134 CrowPanel
 transport are unchanged. Only `src/main.cpp` is compiled; `main()` comes from
 the Arduino framework and calls `setup()`/`loop()`. Two clean builds gave the
-same 66,360-byte image. This is source/build evidence only; it has not been
+same 66,528-byte image. This is source/build evidence only; it has not been
 flashed or bench-tested.
 
 External flash at boot: `runFlashBringupTest()` runs on every boot and
@@ -364,7 +368,7 @@ behavior and does not close any bench exit criterion.
 | Display → host command channel (`CMD:`/`ACK:`/`ERR:`/`EVT:`) | ⚠️ Expanded and in use | `stm32-bluepill-bringup/src/main.cpp` + `crowpanel-43-bringup/src/disp_link_slave.*` + `crowpanel-43-bringup/src/main.cpp` | Parser/framing is now wired to Setup UI flow: `OUTPUT`/`ILIM` write commands plus `GET OUTPUT`, `GET ILIM CH1|CH2`, `GET STATE`, and additive `GET CFGREC` readback commands with ACK/ERR/EVT parsing on the display. Fault transitions now emit immediate `EVT:FAULT TRIP` / `EVT:FAULT CLEAR` from the AW9523 interrupt path. Bench validation remains open. |
 | Bring-up diagnostics + recovery hints (Bucket 6) | ⚠️ In progress | `stm32-bluepill-bringup/src/main.cpp` | Startup and manual `DIAG` now emit compact contract/health snapshots (including Rev-C AW9523 fault-path mode) for repeatable bench log capture; richer recovery-path coverage remains open for follow-on work. |
 | Custom front-panel board (ESP32-C6) UDI + LVGL rewrite | ❌ Not started | `src/rev1/display_main.cpp` | Paused/secondary path. Needs the Phase 3 rewrite described in `docs/display-project/README.md` before it reaches parity with CrowPanel. |
-| STM32 F103 flash profiles and F405 transition baseline | ✅ F103 profiles and F405 target build-verified; F405 hardware validation pending | `stm32-bluepill-bringup/` | `bluepill_f103c8` is the compact F103 profile (bench-only shell commands disabled); `bluepill_f103c8_bench` retains the full bench shell. Their complete-image ceilings are 52,428 B and 65,536 B respectively, checked in CI with ELF-span cross-checks and checker unit tests. Reconciled builds measured 44,944 / 65,536 B PlatformIO flash and 2,000 B RAM for compact, and 52,236 / 65,536 B and 2,000 B RAM for full-bench; complete images were 45,264 B and 52,556 B. Compact-profile bench validation is intentionally not the next milestone. The `f405rg` environment enables the full bring-up command set, measured at 65,904 / 1,048,576 B flash and 6,428 / 131,072 B RAM after the Rev-D pin alignment; it is build-only and has not been bench-tested. No source rollback is needed to restore commands hidden only in the compact F103 profile. Reconcile firmware pin ownership, intended features, and the custom loader against the actual Rev-D design under #126; build success is not schematic/PCB validation and runtime stack/heap headroom is unmeasured. |
+| STM32 F103 flash profiles and F405 transition baseline | ✅ F103 profiles and F405 target build-verified; F405 hardware validation pending | `stm32-bluepill-bringup/` | `bluepill_f103c8` is the compact F103 profile (bench-only shell commands disabled); `bluepill_f103c8_bench` retains the full bench shell. Their complete-image ceilings are 52,428 B and 65,536 B respectively, checked in CI with ELF-span cross-checks and checker unit tests. Reconciled builds measured 44,944 / 65,536 B PlatformIO flash and 2,000 B RAM for compact, and 52,236 / 65,536 B and 2,000 B RAM for full-bench; complete images were 45,264 B and 52,556 B. Compact-profile bench validation is intentionally not the next milestone. The `f405rg` environment enables the full bring-up command set, measured at 66,072 / 1,048,576 B flash and 6,428 / 131,072 B RAM after the Rev-D pin alignment; it is build-only and has not been bench-tested. No source rollback is needed to restore commands hidden only in the compact F103 profile. Reconcile firmware pin ownership, intended features, and the custom loader against the actual Rev-D design under #126; build success is not schematic/PCB validation and runtime stack/heap headroom is unmeasured. |
 | CrowPanel host link transport (#93, Bucket 4) | ✅ Implemented; user-reported repeated powered/connected uploads | `crowpanel-43-bringup/src/disp_link_slave.cpp` (`DISP_LINK_SLAVE_USE_UART0 = 0`) | Default moved to UART1 (IO19/IO20) so the Blue Pill no longer shares UART0 with the CH340K programmer; requires the split-connector cable and K1 setting in `docs/DISPLAY_INTERFACE_STANDARD.md`. Current closeout evidence is user-reported repeated guarded uploads with CrowPanel + Blue Pill both connected and powered. Structured stress checks (wrong-target rejection, reset/recovery combinations, and explicit UART1 ACK/ERR round-trip capture) are still open follow-up evidence, not pass criteria for this closure. |
 
 ## Milestones and branches
