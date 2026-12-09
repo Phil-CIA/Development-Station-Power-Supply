@@ -1253,3 +1253,12 @@ When returning to this session for a status sync:
     no reset/clear event was observed from opening USB serial in this setup.
   - Still pending for broader coverage (not exercised on hardware in this checkpoint): naturally occurring `has_ch2=0` telemetry
     rows, live demo-mode rows (`demo=1`), and any unsafe output-changing scenarios (intentionally not run).
+
+- 2026-12-08 guarded-upload port-override checkpoint (#136 branch, software-only):
+  - `scripts/guarded-flash.ps1` accepts an optional `-Port COMx` upload selector while retaining COM12 as the
+    CrowPanel default. Port overrides still pass present-device, chip-family, MAC, ambiguity, and final PlatformIO
+    upload-port checks; `Get-PnpDevice` now requests only currently present serial devices.
+  - Offline coverage in `scripts/tests/guarded-flash-tests.ps1` verifies default/override selection, phantom-port
+    exclusion, absent and wrong-family ports, ambiguous chips, matching devices on another port, MAC failures, and
+    invalid COM syntax. The full test script passed without hardware access or flashing.
+  - No board upload, physical wiring check, or bench validation was performed in this checkpoint.
