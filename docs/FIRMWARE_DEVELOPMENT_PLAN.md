@@ -218,13 +218,26 @@ Results:
 | Measured channel state | INA3221 only (no meter): `INADIAG` 5V and 3V3 rail bus 0.000 V; telemetry V5/V3 0–8 mV. U2/U4 `~ON/OFF` gate levels were not measured. |
 | CrowPanel UART | 13 frames in about 6.5 s (500 ms cadence), 0 frame errors, extended frames; `st=0x30` (both CV, neither enabled). CrowPanel firmware unchanged (`6ddbf19`, #134). |
 
-Observation (unresolved, not a regression): the AW9523 fault-sum inputs
-P0.6/P0.7 read active. The new image sampled them once at boot and sent one
+Historical observation (polarity interpretation corrected in source below):
+the image interpreted the AW9523 fault-sum inputs P0.6/P0.7 as active.
+The new image sampled them once at boot and sent one
 `EVT:FAULT TRIP` (`g_fault_sum_active=1`), so telemetry reports `pf=0x50`
 (CH1+CH2 OCP). The previous image reported the same `pf=0x50` and last event
 `FAULT TRIP` before the flash. Whether this is a real fault, an idle level, or a
 routing artefact belongs with the INT-routing item below; no fault was forced
 or cleared.
+
+Source-only correction: Rev-C regulator `FAULT_WARNING_SUM` and
+`FAULT_CRITICAL_SUM` reach AW9523 P0.6/P0.7 from INA3221 open-collector,
+active-low alert outputs. The previous nonzero-mask test incorrectly treated
+HIGH as asserted. Firmware now reports the existing shared summary as clear
+only when both inputs are HIGH, and tripped when either is LOW. The existing
+shared OCP attribution, validity handling, and interrupt-driven sampling are
+unchanged. This does not establish physical idle levels, interrupt delivery,
+or assertion/clear behavior on the user-reported Rev-D HAT + Rev-C regulator.
+See `docs/firmware-buckets/bucket-3-fault-scope.md`. Channel ON testing remains
+blocked until fault behavior is verified; this source change does not add or
+change an enable interlock or authorize any hardware operation.
 
 After the startup check (between 08:35 and 08:50), the operator
 intentionally sent `OUTPUT ON` twice from the CrowPanel UI; the agent did not

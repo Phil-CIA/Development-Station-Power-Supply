@@ -3,11 +3,26 @@
 #include "control_policy.h"
 
 using control_policy::applyOutputRequest;
+using control_policy::activeLowFaultSumActive;
 using control_policy::bootOutputEnabled;
 using control_policy::srCommitState;
 
 void setUp() {}
 void tearDown() {}
+
+void test_active_low_fault_sum_all_input_combinations() {
+  TEST_ASSERT_FALSE(activeLowFaultSumActive(0xC0, 0xC0));
+  TEST_ASSERT_TRUE(activeLowFaultSumActive(0x80, 0xC0));  // Warning LOW.
+  TEST_ASSERT_TRUE(activeLowFaultSumActive(0x40, 0xC0));  // Critical LOW.
+  TEST_ASSERT_TRUE(activeLowFaultSumActive(0x00, 0xC0));
+}
+
+void test_active_low_fault_sum_ignores_non_fault_inputs() {
+  TEST_ASSERT_FALSE(activeLowFaultSumActive(0xFF, 0xC0));
+  TEST_ASSERT_TRUE(activeLowFaultSumActive(0xBF, 0xC0));
+  TEST_ASSERT_TRUE(activeLowFaultSumActive(0x7F, 0xC0));
+  TEST_ASSERT_TRUE(activeLowFaultSumActive(0x3F, 0xC0));
+}
 
 // F405 boot policy: saved ON is not restored.
 void test_boot_forces_off_ignores_saved_on() {
@@ -61,6 +76,8 @@ void test_output_backend_success_applies_request() {
 
 int main() {
   UNITY_BEGIN();
+  RUN_TEST(test_active_low_fault_sum_all_input_combinations);
+  RUN_TEST(test_active_low_fault_sum_ignores_non_fault_inputs);
   RUN_TEST(test_boot_forces_off_ignores_saved_on);
   RUN_TEST(test_boot_without_force_restores_saved_state);
   RUN_TEST(test_sr_commit_without_latch_fails_and_keeps_cache);

@@ -54,6 +54,42 @@ Required non-claim policy:
 - If a measurement source is invalid/unavailable at runtime, mark corresponding
   proof step as not proven.
 
+### Source-level fault-summary polarity correction
+
+The Rev-C regulator netlist
+(`hardware/kicad/dsp-regulator-rev-c/DSP-Regulator-RevC.net`, nets
+`FAULT_WARNING_SUM` and `FAULT_CRITICAL_SUM`) connects INA3221 U10/U11 alert
+outputs to AW9523 U5 P0.6/P0.7 respectively. INA3221 WARNING/CRITICAL
+open-collector outputs assert LOW. The firmware now interprets the masked
+inputs accordingly:
+
+| P0.6 warning | P0.7 critical | Existing shared summary |
+|---|---|---|
+| HIGH | HIGH | Clear |
+| LOW | HIGH | Trip |
+| HIGH | LOW | Trip |
+| LOW | LOW | Trip |
+
+This replaces the incorrect HIGH-as-active interpretation. It preserves the
+existing combined warning/critical summary used by `GET STATE`, fault events,
+and shared CH1/CH2 OCP bits (`0x50`), without claiming per-channel or
+warning-versus-OCP attribution. Failed reads still invalidate the summary:
+`GET STATE` reports `F=NA` and shared OCP bits are not asserted from an invalid
+sample. The binary frame gains no fault-availability bit; zero OCP bits alone
+are not proof of an observed clear. No polling, freshness rule, recovery policy,
+or enable logic is added.
+
+Host tests cover the four input combinations and unrelated port bits. This is
+source-level evidence only, not a B3-S5 pass. For the user-reported Rev-D HAT +
+Rev-C regulator, physical idle/alert levels, AW9523 configuration, INT delivery,
+and assertion/clear behavior remain unverified. In particular, the historical
+contract's PC4 assignment is not the current F405 firmware pin: the current
+`board_pins_f405rg.h` uses PB14, as recorded in the firmware development plan.
+Verify the actual board path rather than assuming either document is bench proof.
+Channel ON testing remains blocked until fault behavior is verified; the
+source-only correction neither changes ON command behavior nor authorizes
+flashing, wiring changes, or fault injection.
+
 ## Exit criteria
 
 Bucket 3 is complete only when all criteria below are true for current Rev-C:
