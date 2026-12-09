@@ -7,6 +7,11 @@
 
 namespace control_policy {
 
+// Open-collector fault inputs assert LOW; unrelated port bits are ignored.
+constexpr bool activeLowFaultSumActive(uint8_t port_inputs, uint8_t fault_mask) {
+  return (port_inputs & fault_mask) != fault_mask;
+}
+
 // Output state applied at boot. Boards that force outputs off at boot (Rev-D
 // F405) ignore the saved flag; other boards (F103) restore it unchanged.
 constexpr bool bootOutputEnabled(bool saved_enabled, bool boot_forces_off) {

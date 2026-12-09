@@ -2680,7 +2680,8 @@ bool sampleFaultSumFromAw9523() {
   }
 
   g_fault_input_snapshot = static_cast<uint8_t>(p0_in & AW95XX_FAULT_SUM_INPUT_MASK);
-  g_fault_sum_active = (g_fault_input_snapshot != 0);
+  g_fault_sum_active = control_policy::activeLowFaultSumActive(
+      g_fault_input_snapshot, AW95XX_FAULT_SUM_INPUT_MASK);
   g_fault_sum_valid = true;
   return true;
 }
@@ -2922,9 +2923,8 @@ void loop() {
     uint8_t protection_flags = 0x00;
     protection_flags |= ch1_ovp ? PROT_CH1_OVP_MASK : 0x00u;
     protection_flags |= ch2_ovp ? PROT_CH2_OVP_MASK : 0x00u;
-    // Rev-C currently only exposes a single FAULT_CRITICAL_SUM line (and that line
-    // is unrouted on current netlist), so OCP is represented as a shared trip when
-    // observable and active.
+    // AW9523 P0.6/P0.7 provide a shared warning/critical summary, not per-channel
+    // attribution. Preserve the existing shared OCP reporting when observable.
     protection_flags |= ocp_sum_trip ? PROT_CH1_OCP_MASK : 0x00u;
     protection_flags |= ocp_sum_trip ? PROT_CH2_OCP_MASK : 0x00u;
     // OTP comes from one board-level thermal source today; assert both channel OTP
