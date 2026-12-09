@@ -107,6 +107,10 @@ The CrowPanel UART0 is also its CH340K programmer UART, so a Blue Pill on UART0 
    ESP32-S3 chip identity and immutable MAC before upload.
 5. If prechecks fail (wrong port/chip/MAC), stop and correct wiring/target selection before retrying.
 
+The guard probes all present serial ports to reject ambiguous chip matches, even with `-Port`;
+probing other ports can reset connected devices. The override selects a port only: it does not
+validate wiring or electrical backfeed safety. Complete the physical checks above before uploading.
+
 The upload guard's software-only checks can be run without hardware:
 `powershell -ExecutionPolicy Bypass -File scripts/tests/guarded-flash-tests.ps1`.
 
