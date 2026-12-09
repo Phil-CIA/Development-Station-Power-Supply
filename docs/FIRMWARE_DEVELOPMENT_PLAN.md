@@ -282,6 +282,63 @@ Open items before later PRs:
 - PB12 (WS2812B DIN) is left at its reset state (floating input); decide
   whether to hold it low or drive D12/D13 deliberately.
 
+#### Fault observation source reconciliation (2026-12-09)
+
+Channel ON implementation remains on hold. A fresh KiCad 10.0.6 netlist export
+of the committed regulator Rev-C schematic and inspection of both PCB sources
+show the following; these are design-source observations, not measurements of
+the assembled hardware.
+
+| Endpoint | Current schematic and PCB source |
+|---|---|
+| Regulator U5 `~INT` | U5.22 and R43.1 share `Net-(U5-~{INT})`; R43.2 is on `+3.3V Boot`. J6 is a three-pin connector: SDA, SCL, GND. No INT connector pin is present. |
+| Rev-D `My_Edits` HAT | J18 has SDA, SCL, GND on pins 1-3; J18.4 `AW9523_INT` connects logically to U1.35/PB14. The PCB contains tracks on that net; this is not physical continuity proof. |
+| Regulator fault inputs | The schematic connects the INA3221 warning and critical outputs to U5 P0.6 and P0.7 respectively. The PCB pad nets agree, but the current PCB is incompletely routed. |
+
+The checked-in regulator `.net` is an older 2026-10-07 export: unlike the
+current schematic, it includes J6.4 on `AW9523_INT`. It must not be used as
+evidence of the current connector. A fresh DRC on the current regulator PCB
+reports U5.22 to R43.1 unconnected, R43.2 to the 3.3 V net unconnected, and
+missing connections between the INA3221 alerts and U5.12/U5.13. It reports 470
+unconnected items overall. The current HAT PCB DRC reports 104 unconnected
+items overall; this does not establish either board's physical assembly or
+inter-board wiring.
+
+The firmware samples the AW9523 at boot and on the interrupt path, so a
+disconnected INT can leave an old CLEAR sample valid indefinitely. Polling
+P0.6/P0.7 over the existing I2C bus could observe sustained levels without INT,
+but a successful read or an idle CLEAR cannot prove the alert wiring, pull-up,
+INA alert configuration or transient detection. The main loop includes
+blocking serial reads and diagnostic delays, so it currently supplies no
+bounded polling response. A usable polling interlock needs a justified maximum
+observation interval and fault-pulse/latching behavior, explicit failed/stale
+read and trip response including output-off write failures, and end-to-end
+validation. No polling-based authorization or channel ON behavior is added by
+this investigation. Existing bench-only direct gate commands remain unsafe for
+unapproved use; an ACK is not evidence of rail state.
+
+To resolve the physical uncertainty, with power removed and discharged, an
+operator should identify the fitted board revision and connector/cable pinout,
+then document continuity from U5.22 to R43.1 and to any proposed regulator
+connector INT contact, and from that contact through the cable and HAT J18.4
+to PB14; check R43.2 to the 3.3 V rail separately. Record resistance readings,
+probe points and photos, rather than assuming a short through R43 is continuity.
+Also check U5.12 to U10.8/U11.8 (warning), and U5.13 to U10.9/U11.9
+(critical).
+Where a physical INT route is absent, mark it absent rather than assuming the
+older netlist applies. Idle bias requires a separately approved powered
+measurement; do not infer it from unpowered continuity.
+
+After an explicitly approved fault-observation test method with channel outputs
+held off is defined, capture idle bias and independent warning and critical
+assertion and clearing at the source and AW input, alongside firmware
+`GET STATE`, events and timing. Verify both HIGH = clear, either LOW = trip, and
+failed reads = unavailable in `GET STATE`; the binary telemetry has no
+fault-availability bit. Record the firmware revision, configuration and
+instrumentation. Do not short alert nets, inject faults, flash, or enable
+outputs as part of this source-only investigation. Keep channel ON held until
+the chosen observation mechanism and its response are validated.
+
 #### Software OUTPUT OFF restored (2026-12-08 09:17)
 
 Before further bench work, software OUTPUT OFF was restored from the CrowPanel

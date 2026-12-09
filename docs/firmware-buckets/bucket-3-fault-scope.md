@@ -90,6 +90,15 @@ Channel ON testing remains blocked until fault behavior is verified; the
 source-only correction neither changes ON command behavior nor authorizes
 flashing, wiring changes, or fault injection.
 
+**Current source reconciliation (2026-12-09):** The older checked-in regulator
+netlist assigns INT to J6.4, but a fresh export of the current Rev-C schematic
+has a three-pin J6 with no INT. The regulator PCB source is incompletely routed,
+including the INT pull-up and the warning/critical inputs. The Rev-D `My_Edits`
+HAT schematic assigns J18.4 to PB14. Neither source proves the assembled
+connection. See the fault observation source reconciliation in
+`docs/FIRMWARE_DEVELOPMENT_PLAN.md` for DRC findings, polling limitations and
+the outstanding physical evidence. Channel ON remains held.
+
 ## Exit criteria
 
 Bucket 3 is complete only when all criteria below are true for current Rev-C:
