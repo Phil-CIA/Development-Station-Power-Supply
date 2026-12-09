@@ -486,10 +486,14 @@ not yet reviewed):**
 
 **Known limitations (not fixed here, by scope):**
 
-- The STM32 telemetry frame cannot flag a failed INA3221/AHT20 read: on a
-  failed read it substitutes 5.000 V / 0.500 A (CH1), 3.300 V / 0.320 A (CH2),
-  and 31 C, which the display cannot distinguish from real values. This needs
-  a protocol/STM32 change and belongs with #77.
+- Superseded by the truthful-telemetry change (`firmware/truthful-telemetry`):
+  the STM32 no longer substitutes 5.000 V / 0.500 A, 3.300 V / 0.320 A or
+  31 C on a failed INA3221/AHT20 read. It sends the in-band sentinels
+  documented in `docs/FIRMWARE_DEVELOPMENT_PLAN.md` (Telemetry validity
+  contract), and the display shows `SENSOR N/A`, `UNIT TEMP N/A` and chart
+  gaps instead of values. With a reading missing, the OUTPUT button shows
+  `OUTPUT ?` and offers OFF only, and the fault row reports the unobserved
+  OVP/OTP checks instead of `NO FAULTS`.
 - The display keeps only the last ACK/ERR/EVT line, so back-to-back replies
   can overwrite each other; the dashboard therefore requests one missing limit
   at a time. Setup's three-command burst on entry has the same exposure.
@@ -1249,3 +1253,12 @@ When returning to this session for a status sync:
     no reset/clear event was observed from opening USB serial in this setup.
   - Still pending for broader coverage (not exercised on hardware in this checkpoint): naturally occurring `has_ch2=0` telemetry
     rows, live demo-mode rows (`demo=1`), and any unsafe output-changing scenarios (intentionally not run).
+
+- 2026-12-08 guarded-upload port-override checkpoint (#136 branch, software-only):
+  - `scripts/guarded-flash.ps1` accepts an optional `-Port COMx` upload selector while retaining COM12 as the
+    CrowPanel default. Port overrides still pass present-device, chip-family, MAC, ambiguity, and final PlatformIO
+    upload-port checks; `Get-PnpDevice` now requests only currently present serial devices.
+  - Offline coverage in `scripts/tests/guarded-flash-tests.ps1` verifies default/override selection, phantom-port
+    exclusion, absent and wrong-family ports, ambiguous chips, matching devices on another port, MAC failures, and
+    invalid COM syntax. The full test script passed without hardware access or flashing.
+  - No board upload, physical wiring check, or bench validation was performed in this checkpoint.

@@ -139,6 +139,22 @@ class DumpLogCsvValidationTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "has_ch2=0 requires empty CH2 fields"):
             dump_log_csv.validate_csv_lines(bad)
 
+    def test_accepts_empty_pairs_for_unavailable_readings(self):
+        lines = _base_lines(
+            "0,1000,1,,,,,1,0,1,,,,,1,0",
+            "1,1200,2,5001,5.001,,,2,0,2,3300,3.300,,,1,0",
+        )
+        dump_log_csv.validate_csv_lines(lines)
+
+    def test_rejects_half_empty_or_non_numeric_measurement_pair(self):
+        for row in (
+            "0,1000,1,5000,,0,0.000,1,0,1,3300,3.300,0,0.000,1,0",
+            "0,1000,1,5000,5.000,,0.000,1,0,1,3300,3.300,0,0.000,1,0",
+            "0,1000,1,5000,5.000,0,0.000,1,0,1,3300,3.300,x,0.000,1,0",
+        ):
+            with self.assertRaisesRegex(RuntimeError, "both be numeric or both"):
+                dump_log_csv.validate_csv_lines(_base_lines(row))
+
     def test_rejects_t_ms_outside_uint32(self):
         too_large = _base_lines(
             f"0,{(1 << 32)},1,5000,5.000,0,0.000,1,0,1,3300,3.300,0,0.000,1,0"

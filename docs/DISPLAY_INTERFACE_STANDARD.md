@@ -102,7 +102,17 @@ The CrowPanel UART0 is also its CH340K programmer UART, so a Blue Pill on UART0 
 1. Keep the split connector mapping above (UART1-OUT carries data, UART0-IN carries power only).
 2. Verify K1 is set for UART1_OUT before connecting the host/display link.
 3. Run guarded upload only: `powershell -ExecutionPolicy Bypass -File scripts/guarded-flash.ps1 -Target crowpanel -Action upload`.
-4. If prechecks fail (wrong port/chip/MAC), stop and correct wiring/target selection before retrying.
+4. The normal CrowPanel default is COM12. If Windows assigns the panel a different port, append `-Port COMx`
+   (for example, `-Port COM6`). The script still requires the selected port to be present and probes its
+   ESP32-S3 chip identity and immutable MAC before upload.
+5. If prechecks fail (wrong port/chip/MAC), stop and correct wiring/target selection before retrying.
+
+The guard probes all present serial ports to reject ambiguous chip matches, even with `-Port`;
+probing other ports can reset connected devices. The override selects a port only: it does not
+validate wiring or electrical backfeed safety. Complete the physical checks above before uploading.
+
+The upload guard's software-only checks can be run without hardware:
+`powershell -ExecutionPolicy Bypass -File scripts/tests/guarded-flash-tests.ps1`.
 
 User-reported bench evidence for closeout: repeated successful guarded CrowPanel uploads with both CrowPanel and Blue Pill connected and powered. This evidence is user-reported in the tracker and is sufficient for issue #93 closure for the present configuration.
 

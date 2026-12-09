@@ -7,6 +7,9 @@ param(
   [ValidateSet("build", "upload")]
   [string]$Action,
 
+  [ValidatePattern('^COM[1-9][0-9]*$')]
+  [string]$Port,
+
   [switch]$Force
 )
 
@@ -132,7 +135,7 @@ function Get-ExpectedMac {
 function Get-DetectedPorts {
   $ports = New-Object System.Collections.ArrayList
 
-  $pnpPorts = @(Get-PnpDevice -Class Ports -ErrorAction SilentlyContinue)
+  $pnpPorts = @(Get-PnpDevice -Class Ports -PresentOnly -ErrorAction Stop)
   foreach ($p in $pnpPorts) {
     if ($null -eq $p.FriendlyName) { continue }
     $m = [regex]::Match([string]$p.FriendlyName, 'COM\d+')
@@ -209,6 +212,7 @@ function Get-MatchingChipPorts {
 }
 
 $cfg = Get-TargetConfig -Name $Target
+$selectedPort = if ($PSBoundParameters.ContainsKey("Port")) { $Port.ToUpperInvariant() } else { $cfg.ExpectedPort }
 $pioExe = "C:/Users/user/.platformio/penv/Scripts/platformio.exe"
 $expectedMac = Get-ExpectedMac -TargetName $Target
 
@@ -218,9 +222,9 @@ if (!(Test-Path $pioExe)) {
 
 if ($Action -eq "upload" -and -not $Force) {
   $ports = @(Get-DetectedPorts)
-  if ($ports -notcontains $cfg.ExpectedPort) {
+  if ($ports -notcontains $selectedPort) {
     $seen = if (@($ports).Count -gt 0) { $ports -join ", " } else { "none" }
-    Write-PrecheckFailure "Expected $($cfg.DisplayName) on $($cfg.ExpectedPort), but detected ports: $seen"
+    Write-PrecheckFailure "Expected $($cfg.DisplayName) on $selectedPort, but detected ports: $seen"
   }
 
   $matchingPorts = @(Get-MatchingChipPorts -ExpectedChip $cfg.ExpectedChip)
@@ -230,21 +234,21 @@ if ($Action -eq "upload" -and -not $Force) {
   if (@($matchingPorts).Count -eq 0) {
     Write-PrecheckFailure "Expected chip family $($cfg.ExpectedChip) was not detected on any connected serial port."
   }
-  if ($matchingPorts[0] -ne $cfg.ExpectedPort) {
-    Write-PrecheckFailure "Expected $($cfg.DisplayName) on $($cfg.ExpectedPort), but the only detected $($cfg.ExpectedChip) device is on $($matchingPorts[0])."
+  if ($matchingPorts[0] -ne $selectedPort) {
+    Write-PrecheckFailure "Expected $($cfg.DisplayName) on $selectedPort, but the only detected $($cfg.ExpectedChip) device is on $($matchingPorts[0])."
   }
 
-  $detectedMac = Get-PortMac -Port $cfg.ExpectedPort
+  $detectedMac = Get-PortMac -Port $selectedPort
   if ([string]::IsNullOrWhiteSpace($detectedMac)) {
-    Write-PrecheckFailure "Could not read immutable MAC from $($cfg.ExpectedPort)."
+    Write-PrecheckFailure "Could not read immutable MAC from $selectedPort."
   }
-  Write-Host "Precheck: detected MAC $detectedMac on $($cfg.ExpectedPort)" -ForegroundColor Green
+  Write-Host "Precheck: detected MAC $detectedMac on $selectedPort" -ForegroundColor Green
   if (![string]::IsNullOrWhiteSpace($expectedMac) -and $detectedMac -ne $expectedMac) {
-    Write-PrecheckFailure "MAC mismatch on $($cfg.ExpectedPort). Expected $expectedMac but detected $detectedMac."
+    Write-PrecheckFailure "MAC mismatch on $selectedPort. Expected $expectedMac but detected $detectedMac."
   }
 
-  Write-Host "Precheck: expected port $($cfg.ExpectedPort) is present" -ForegroundColor Green
-  Invoke-ChipProbe -Port $cfg.ExpectedPort -ExpectedChip $cfg.ExpectedChip
+  Write-Host "Precheck: expected port $selectedPort is present" -ForegroundColor Green
+  Invoke-ChipProbe -Port $selectedPort -ExpectedChip $cfg.ExpectedChip
 }
 
 $pioCommand = New-Object System.Collections.ArrayList
@@ -260,7 +264,7 @@ if ($Action -eq "upload") {
   [void]$pioCommand.Add("-t")
   [void]$pioCommand.Add("upload")
   [void]$pioCommand.Add("--upload-port")
-  [void]$pioCommand.Add($cfg.ExpectedPort)
+  [void]$pioCommand.Add($selectedPort)
 }
 
 Write-Host "Running: platformio $($pioCommand -join ' ')" -ForegroundColor Cyan

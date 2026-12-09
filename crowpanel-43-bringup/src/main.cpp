@@ -10,6 +10,8 @@
 #include "disp_link_slave.h"
 #include "ilim_core.h"
 #include "ilim_core_checks.h"
+#include "telemetry_validity.h"
+#include "telemetry_validity_checks.h"
 
 namespace {
 
@@ -466,14 +468,12 @@ void trendClear() {
 }
 
 struct TrendWindowStats {
-  bool has_data;
-  uint16_t min_v12_mV;
-  uint16_t max_v12_mV;
-  int16_t min_i12_mA;
-  int16_t max_i12_mA;
+  telemetry_validity::Range v12_mV;
+  telemetry_validity::Range i12_mA;
   size_t samples;
 };
 
+// Unavailable (sentinel) samples are counted but excluded from the ranges.
 TrendWindowStats getTrendWindowStats(size_t window_samples) {
   TrendWindowStats stats = {};
   if (trend_count == 0 || window_samples == 0) {
@@ -481,20 +481,11 @@ TrendWindowStats getTrendWindowStats(size_t window_samples) {
   }
 
   const size_t start = (trend_count > window_samples) ? (trend_count - window_samples) : 0;
-  const TrendSample& first = trendAt(start);
-  stats.has_data = true;
-  stats.min_v12_mV = first.v12_mV;
-  stats.max_v12_mV = first.v12_mV;
-  stats.min_i12_mA = first.i12_mA;
-  stats.max_i12_mA = first.i12_mA;
   stats.samples = trend_count - start;
-
-  for (size_t i = start + 1; i < trend_count; ++i) {
+  for (size_t i = start; i < trend_count; ++i) {
     const TrendSample& sample = trendAt(i);
-    if (sample.v12_mV < stats.min_v12_mV) stats.min_v12_mV = sample.v12_mV;
-    if (sample.v12_mV > stats.max_v12_mV) stats.max_v12_mV = sample.v12_mV;
-    if (sample.i12_mA < stats.min_i12_mA) stats.min_i12_mA = sample.i12_mA;
-    if (sample.i12_mA > stats.max_i12_mA) stats.max_i12_mA = sample.i12_mA;
+    telemetry_validity::rangeAddVoltage(stats.v12_mV, sample.v12_mV);
+    telemetry_validity::rangeAddCurrent(stats.i12_mA, sample.i12_mA);
   }
 
   return stats;
@@ -1096,23 +1087,33 @@ void refreshSettingsScreenLabels(bool force) {
     lv_label_set_text(lbl_settings_action_refresh, "Defaults");
   } else if (settings_state.selected == SettingsMenu::DataSet) {
     const TrendWindowStats stats = getTrendWindowStats(kChartPoints);
+    char win_v[32];
+    char win_i[32];
+    if (stats.v12_mV.has) {
+      snprintf(win_v, sizeof(win_v), "%.2f .. %.2f V", stats.v12_mV.lo / 1000.0f, stats.v12_mV.hi / 1000.0f);
+    } else {
+      strcpy(win_v, "N/A");
+    }
+    if (stats.i12_mA.has) {
+      snprintf(win_i, sizeof(win_i), "%.3f .. %.3f A", stats.i12_mA.lo / 1000.0f, stats.i12_mA.hi / 1000.0f);
+    } else {
+      strcpy(win_i, "N/A");
+    }
     snprintf(body,
              sizeof(body),
              "Preset Group: M%u\n"
              "Samples:      %lu / %lu\n"
              "Latest RX:    %lu  ERR: %lu\n"
-             "Window V:     %.2f .. %.2f V\n"
-             "Window I:     %.3f .. %.3f A\n"
+             "Window V:     %s\n"
+             "Window I:     %s\n"
              "Status:       %s",
              static_cast<unsigned>(settings_state.dataset_group),
              static_cast<unsigned long>(trend_count),
              static_cast<unsigned long>(kTrendCapacity),
              static_cast<unsigned long>(t.rx_count),
              static_cast<unsigned long>(t.err_count),
-             stats.has_data ? (stats.min_v12_mV / 1000.0f) : 0.0f,
-             stats.has_data ? (stats.max_v12_mV / 1000.0f) : 0.0f,
-             stats.has_data ? (stats.min_i12_mA / 1000.0f) : 0.0f,
-             stats.has_data ? (stats.max_i12_mA / 1000.0f) : 0.0f,
+             win_v,
+             win_i,
              link_live ? "LINK OK" : "LINK STALE");
     lv_label_set_text(lbl_settings_action_primary, "Group -");
     lv_label_set_text(lbl_settings_action_secondary, "Group +");
@@ -1732,9 +1733,9 @@ static_assert(kMicroChBtnW >= kTouchMinPx && kHdrBtnH >= kTouchMinPx, "Micro CH 
 static_assert(kMicroBackW >= kTouchMinPx && kHdrBtnH >= kTouchMinPx, "Micro Back button below 44x44");
 
 constexpr uint8_t kStatusEnabledAny = 0xC0u;  // CH1 | CH2 enabled bits
-constexpr uint8_t kTripOvp = 1u;
-constexpr uint8_t kTripOcp = 2u;
-constexpr uint8_t kTripOtp = 4u;
+constexpr uint8_t kTripOvp = telemetry_validity::kTripOvp;
+constexpr uint8_t kTripOcp = telemetry_validity::kTripOcp;
+constexpr uint8_t kTripOtp = telemetry_validity::kTripOtp;
 
 static Chip detail_top_chip;
 
@@ -1884,6 +1885,13 @@ void dash_open_micro_cb(lv_event_t* /*e*/) {
   openMicroView(detail_channel);
 }
 
+// Shared OUTPUT state from the status byte plus the readings the host's enabled bits depend on.
+telemetry_validity::OutputState outputStateFor(const DisplayTelemetry& t, LinkState link) {
+  return telemetry_validity::outputStateOf(t.has_extended && link != LinkState::Unknown, t.status,
+                                           kStatusEnabledAny, t.last_v12_mV, t.last_i12_mA,
+                                           t.last_v3v3_mV, t.last_i3v3_mA);
+}
+
 void sendOutputCommand(bool turn_on) {
   const uint32_t now_ms = millis();
   const auto link = disp_link_slave::commandSnapshot();
@@ -1904,20 +1912,22 @@ void sendOutputCommand(bool turn_on) {
   refreshDashboard(true);
 }
 
-// OFF is one tap; ON must be confirmed in the dialog because it energizes both rails.
+// OFF is one tap and stays available when the state is unknown; ON must be confirmed in
+// the dialog because it energizes both rails, and is only offered from a proven OFF.
 void main_output_toggle_event_cb(lv_event_t* /*e*/) {
-  if (out_cmd.pending || limit_tx.state != ilim::TxState::Idle) return;
+  using telemetry_validity::OutputTap;
   const uint32_t now_ms = millis();
   const DisplayTelemetry t = get_display_telemetry();
-  // The button is disabled in every other state; guard anyway.
-  if (linkStateOf(t, now_ms, nullptr) != LinkState::Live || !t.has_extended) return;
-
-  if ((t.status & kStatusEnabledAny) != 0u) {
+  const LinkState link = linkStateOf(t, now_ms, nullptr);
+  const OutputTap action = telemetry_validity::outputTapAction(
+      link == LinkState::Live, out_cmd.pending || limit_tx.state != ilim::TxState::Idle,
+      outputStateFor(t, link));
+  if (action == OutputTap::RequestOff) {
     sendOutputCommand(false);
-    return;
+  } else if (action == OutputTap::OpenOnConfirm) {
+    out_confirm_until_ms = now_ms + kOutputConfirmMs;
+    setHidden(out_confirm_layer, false);
   }
-  out_confirm_until_ms = now_ms + kOutputConfirmMs;
-  setHidden(out_confirm_layer, false);
 }
 
 void output_confirm_cancel_cb(lv_event_t* /*e*/) {
@@ -1929,11 +1939,18 @@ void output_confirm_ok_cb(lv_event_t* /*e*/) {
   if (out_cmd.pending) return;
   const uint32_t now_ms = millis();
   const DisplayTelemetry t = get_display_telemetry();
-  if (linkStateOf(t, now_ms, nullptr) != LinkState::Live || !t.has_extended) {
+  const LinkState link = linkStateOf(t, now_ms, nullptr);
+  if (link != LinkState::Live) {
     postNotice("OUTPUT ON cancelled - link not live", UiTheme::kAccentWarn, now_ms);
     return;
   }
-  if ((t.status & kStatusEnabledAny) != 0u) return;
+  const telemetry_validity::OutputState state = outputStateFor(t, link);
+  if (!telemetry_validity::outputOnStillAllowed(true, false, state)) {
+    if (state == telemetry_validity::OutputState::Unknown) {
+      postNotice("OUTPUT ON cancelled - output state unknown", UiTheme::kAccentWarn, now_ms);
+    }
+    return;
+  }
   sendOutputCommand(true);
 }
 
@@ -3028,6 +3045,7 @@ void create_detail_screen(lv_obj_t* root) {
 // so stale links and host-confirmed limit changes redraw even when V/I are unchanged.
 struct RailData {
   bool have_reading;
+  bool sensor_na;  // host sent the rail but reported no valid measurement (sentinel)
   bool state_known;
   bool enabled;
   uint8_t trip_flags;
@@ -3067,7 +3085,6 @@ RailData railData(int ch, const DisplayTelemetry& t, LinkState link) {
   const bool frame = (link != LinkState::Unknown);
   d.state_known = frame && t.has_extended;
   if (ch == 0) {
-    d.have_reading = frame;
     d.v_mV = t.last_v12_mV;
     d.i_mA = t.last_i12_mA;
     if (d.state_known) {
@@ -3077,7 +3094,6 @@ RailData railData(int ch, const DisplayTelemetry& t, LinkState link) {
       if (t.protection_flags & 0x08u) d.trip_flags |= kTripOtp;
     }
   } else {
-    d.have_reading = frame && t.has_extended;
     d.v_mV = t.last_v3v3_mV;
     d.i_mA = t.last_i3v3_mA;
     if (d.state_known) {
@@ -3087,6 +3103,11 @@ RailData railData(int ch, const DisplayTelemetry& t, LinkState link) {
       if (t.protection_flags & 0x04u) d.trip_flags |= kTripOtp;
     }
   }
+  const bool rail_in_frame = frame && (ch == 0 || t.has_extended);
+  const telemetry_validity::RailReading r = telemetry_validity::classifyRail(
+      rail_in_frame, static_cast<uint16_t>(d.v_mV), static_cast<int16_t>(d.i_mA));
+  d.have_reading = (r == telemetry_validity::RailReading::Valid);
+  d.sensor_na = (r == telemetry_validity::RailReading::SensorUnavailable);
   fillLimit(d, ch);
   return d;
 }
@@ -3096,7 +3117,9 @@ RailStatus railStatus(const RailData& d, LinkState link, char* note_buf, size_t 
   if (link == LinkState::Unknown) return {"UNKNOWN", "No telemetry yet", UiTheme::kUnknown};
   if (link == LinkState::Demo) return {"DEMO DATA", "Simulated - not hardware", UiTheme::kDemo};
   if (link == LinkState::Stale) return {"NO DATA - STALE", "Last values shown dimmed", UiTheme::kAccentWarn};
-  if (!d.have_reading) return {"NO DATA", "Host frame has no data for this rail", UiTheme::kUnknown};
+  if (!d.have_reading && !d.sensor_na) {
+    return {"NO DATA", "Host frame has no data for this rail", UiTheme::kUnknown};
+  }
   if (!d.state_known) return {"STATE UNKNOWN", "Legacy frame: no status byte", UiTheme::kUnknown};
   if (d.trip_flags != 0u) {
     snprintf(note_buf, note_len, "STM32 flags:%s%s%s",
@@ -3105,6 +3128,8 @@ RailStatus railStatus(const RailData& d, LinkState link, char* note_buf, size_t 
              (d.trip_flags & kTripOtp) ? " OTP" : "");
     return {"TRIP", note_buf, UiTheme::kError};
   }
+  // Enabled/CV bits need a valid voltage on the host, so OUTPUT OFF would be a guess here.
+  if (d.sensor_na) return {"SENSOR N/A", "Host has no valid V/I reading", UiTheme::kAccentWarn};
   if (!d.enabled) return {"OUTPUT OFF", "Output off or rail below min V", UiTheme::kUnknown};
   if (!d.have_limit) return {"ON - LIMIT UNKNOWN", "No confirmed Iset yet", UiTheme::kUnknown};
   if (d.limit_mA == 0u) return {"LIMIT 0.000 A", "Zero-limit meaning unverified", UiTheme::kAccentWarn};
@@ -3198,19 +3223,21 @@ void setLinkChip(Chip& chip, LinkState link, uint32_t age_ms) {
 void refreshTopBar(TopBar& b, const DisplayTelemetry& t, LinkState link, uint32_t age_ms) {
   setLinkChip(b.link, link, age_ms);
 
-  // Output state comes from the extended telemetry status byte; it is never inferred from current.
-  const bool have_state = t.has_extended && link != LinkState::Unknown;
-  const bool on = have_state && (t.status & kStatusEnabledAny) != 0u;
+  // Output state needs the status byte and real readings on both rails; it is never inferred
+  // from current, and zero enabled bits alone do not prove OFF.
+  using telemetry_validity::OutputState;
+  const OutputState state = outputStateFor(t, link);
+  const bool on = state == OutputState::On;
   const char* main_txt = "OUTPUT ?";
   const char* sub_txt = "BOTH CHANNELS";
-  uint8_t style = 0;  // 0 disabled, 1 pending, 2 on, 3 off
+  uint8_t style = 0;  // 0 disabled, 1 pending/unknown, 2 on, 3 off
   bool clickable = false;
   if (out_cmd.pending) {
-    main_txt = on ? "OUTPUT ON" : "OUTPUT OFF";
+    main_txt = state == OutputState::Unknown ? "OUTPUT ?" : (on ? "OUTPUT ON" : "OUTPUT OFF");
     sub_txt = "sent - waiting";
     style = 1;
   } else if (limit_tx.state != ilim::TxState::Idle && link == LinkState::Live) {
-    main_txt = have_state ? (on ? "OUTPUT ON" : "OUTPUT OFF") : "OUTPUT ?";
+    main_txt = state == OutputState::Unknown ? "OUTPUT ?" : (on ? "OUTPUT ON" : "OUTPUT OFF");
     sub_txt = "ILIM write pending";
     style = 1;
   } else if (link == LinkState::Demo) {
@@ -3219,10 +3246,12 @@ void refreshTopBar(TopBar& b, const DisplayTelemetry& t, LinkState link, uint32_
   } else if (link == LinkState::Unknown) {
     sub_txt = "no link - no control";
   } else if (link == LinkState::Stale) {
-    main_txt = have_state ? (on ? "OUTPUT ON ?" : "OUTPUT OFF ?") : "OUTPUT ?";
+    main_txt = state == OutputState::Unknown ? "OUTPUT ?" : (on ? "OUTPUT ON ?" : "OUTPUT OFF ?");
     sub_txt = "stale - no control";
-  } else if (!have_state) {
-    sub_txt = "state unknown";
+  } else if (state == OutputState::Unknown) {
+    sub_txt = "unknown - tap = OFF";
+    style = 1;
+    clickable = true;
   } else {
     main_txt = on ? "OUTPUT ON" : "OUTPUT OFF";
     sub_txt = on ? "BOTH - tap to turn OFF" : "BOTH - tap to turn ON";
@@ -3258,8 +3287,8 @@ void refreshTopBar(TopBar& b, const DisplayTelemetry& t, LinkState link, uint32_
            static_cast<unsigned long>((up_s / 60UL) % 60UL), static_cast<unsigned long>(up_s % 60UL));
   setLabel(b.clock, tb);
 
-  if (have_state) snprintf(tb, sizeof(tb), "UNIT TEMP %u C", static_cast<unsigned>(t.last_temp_C));
-  else strcpy(tb, "UNIT TEMP -- C");
+  telemetry_validity::formatUnitTemp(tb, sizeof(tb), t.has_extended && link != LinkState::Unknown,
+                                     t.last_temp_C);
   setLabel(b.temp, tb);
   setTextOpa(b.temp, link == LinkState::Stale ? LV_OPA_50 : LV_OPA_COVER);
 
@@ -3340,10 +3369,15 @@ void rebuildDetailChart(int ch, const RailData& d) {
     if (s.demo != demo_mode) break;
     if (ch == 1 && !s.has_ch2) continue;
     const uint16_t idx = static_cast<uint16_t>(kDetailChartPoints - 1 - k);
-    lv_chart_set_value_by_id(detail_chart, detail_ser_v, idx,
-                             static_cast<lv_coord_t>(ch == 0 ? s.v12_mV : s.v3v3_mV));
-    lv_chart_set_value_by_id(detail_chart, detail_ser_i, idx,
-                             static_cast<lv_coord_t>(ch == 0 ? s.i12_mA : s.i3v3_mA));
+    const uint16_t v_mV = (ch == 0) ? s.v12_mV : s.v3v3_mV;
+    const int16_t i_mA = (ch == 0) ? s.i12_mA : s.i3v3_mA;
+    // Unavailable samples stay as gaps (LV_CHART_POINT_NONE) at their time position.
+    if (telemetry_validity::voltageValid(v_mV)) {
+      lv_chart_set_value_by_id(detail_chart, detail_ser_v, idx, static_cast<lv_coord_t>(v_mV));
+    }
+    if (telemetry_validity::currentValid(i_mA)) {
+      lv_chart_set_value_by_id(detail_chart, detail_ser_i, idx, static_cast<lv_coord_t>(i_mA));
+    }
     if (detail_plotted == 0) newest_ms = s.t_ms;
     oldest_ms = s.t_ms;
     ++detail_plotted;
@@ -3412,6 +3446,9 @@ void refreshDetail(const DisplayTelemetry& t, LinkState link, uint32_t age_ms,
   } else if (link == LinkState::Demo) {
     note = "DEMO DATA - SIMULATED";
     note_color = UiTheme::kDemo;
+  } else if (d[ch].sensor_na) {
+    note = "SENSOR N/A - no valid reading";
+    note_color = UiTheme::kAccentWarn;
   } else if (!d[ch].have_reading) {
     note = "NO CH2 DATA (legacy frame)";
   } else if (link == LinkState::Stale) {
@@ -3445,11 +3482,14 @@ void refreshDashboard(bool force) {
 
   // The ON confirmation must not outlive the conditions it was opened under.
   if (out_confirm_layer && !lv_obj_has_flag(out_confirm_layer, LV_OBJ_FLAG_HIDDEN)) {
-    const bool already_on = t.has_extended && (t.status & kStatusEnabledAny) != 0u;
-    if (link != LinkState::Live || !t.has_extended) {
+    const telemetry_validity::OutputState state = outputStateFor(t, link);
+    if (link != LinkState::Live) {
       setHidden(out_confirm_layer, true);
       postNotice("OUTPUT ON cancelled - link not live", UiTheme::kAccentWarn, now_ms);
-    } else if (already_on || out_cmd.pending) {
+    } else if (state == telemetry_validity::OutputState::Unknown) {
+      setHidden(out_confirm_layer, true);
+      postNotice("OUTPUT ON cancelled - output state unknown", UiTheme::kAccentWarn, now_ms);
+    } else if (!telemetry_validity::outputOnStillAllowed(true, out_cmd.pending, state)) {
       setHidden(out_confirm_layer, true);
     } else if (now_ms > out_confirm_until_ms) {
       setHidden(out_confirm_layer, true);
@@ -3617,6 +3657,7 @@ void refreshGraphChart(uint32_t now_ms) {
   memset(cnt, 0, sizeof(cnt));
 
   bool have_ch1 = false;
+  bool have_ch1_i = false;
   uint16_t v_min = 0, v_max = 0;
   int16_t i_min = 0, i_max = 0;
   for (size_t idx = trend_count; idx-- > 0;) {
@@ -3626,25 +3667,37 @@ void refreshGraphChart(uint32_t now_ms) {
     if (back >= n) break;
     if (s.demo != demo_mode) continue;  // never mix demo and live samples
     const int p = n - 1 - static_cast<int>(back);
-    sum[0][p] += s.v12_mV;
-    cnt[0][p]++;
-    sum[1][p] += s.i12_mA;
-    cnt[1][p]++;
-    if (s.has_ch2) {
+    using telemetry_validity::currentValid;
+    using telemetry_validity::voltageValid;
+    if (voltageValid(s.v12_mV)) {
+      sum[0][p] += s.v12_mV;
+      cnt[0][p]++;
+      if (!have_ch1) {
+        have_ch1 = true;
+        v_min = v_max = s.v12_mV;
+      } else {
+        if (s.v12_mV < v_min) v_min = s.v12_mV;
+        if (s.v12_mV > v_max) v_max = s.v12_mV;
+      }
+    }
+    if (currentValid(s.i12_mA)) {
+      sum[1][p] += s.i12_mA;
+      cnt[1][p]++;
+      if (!have_ch1_i) {
+        have_ch1_i = true;
+        i_min = i_max = s.i12_mA;
+      } else {
+        if (s.i12_mA < i_min) i_min = s.i12_mA;
+        if (s.i12_mA > i_max) i_max = s.i12_mA;
+      }
+    }
+    if (s.has_ch2 && voltageValid(s.v3v3_mV)) {
       sum[2][p] += s.v3v3_mV;
       cnt[2][p]++;
+    }
+    if (s.has_ch2 && currentValid(s.i3v3_mA)) {
       sum[3][p] += s.i3v3_mA;
       cnt[3][p]++;
-    }
-    if (!have_ch1) {
-      have_ch1 = true;
-      v_min = v_max = s.v12_mV;
-      i_min = i_max = s.i12_mA;
-    } else {
-      if (s.v12_mV < v_min) v_min = s.v12_mV;
-      if (s.v12_mV > v_max) v_max = s.v12_mV;
-      if (s.i12_mA < i_min) i_min = s.i12_mA;
-      if (s.i12_mA > i_max) i_max = s.i12_mA;
     }
   }
   for (int k = 0; k < 4; ++k) {
@@ -3664,10 +3717,13 @@ void refreshGraphChart(uint32_t now_ms) {
   if (have_ch1) {
     snprintf(mm, sizeof(mm), "CH1 V min/max %.2f / %.2f", v_min / 1000.0f, v_max / 1000.0f);
     setLabel(lbl_graph_window_v, mm);
+  } else {
+    setLabel(lbl_graph_window_v, "CH1 V min/max --.-- / --.--");
+  }
+  if (have_ch1_i) {
     snprintf(mm, sizeof(mm), "CH1 I min/max %.3f / %.3f", i_min / 1000.0f, i_max / 1000.0f);
     setLabel(lbl_graph_window_i, mm);
   } else {
-    setLabel(lbl_graph_window_v, "CH1 V min/max --.-- / --.--");
     setLabel(lbl_graph_window_i, "CH1 I min/max --.--- / --.---");
   }
 }
@@ -3774,6 +3830,11 @@ void refreshMicroChart(uint32_t now_ms) {
     if (ch2 && !s.has_ch2) continue;
     const int32_t v = ch2 ? s.v3v3_mV : s.v12_mV;
     const int32_t i = ch2 ? s.i3v3_mA : s.i12_mA;
+    // V and I share one bucket count; a sample with either value unavailable is skipped.
+    if (!telemetry_validity::voltageValid(static_cast<uint16_t>(v)) ||
+        !telemetry_validity::currentValid(static_cast<int16_t>(i))) {
+      continue;
+    }
     const int p = n - 1 - static_cast<int>(back);
     sum[0][p] += v;
     sum[1][p] += i;
@@ -4194,28 +4255,20 @@ void faultRowText(const DisplayTelemetry& t, uint32_t now_ms, char (&buf)[96], u
     strcpy(buf, "FAULT FLAGS NOT REPORTED (LEGACY FRAME)");
     color = UiTheme::kUnknown;
   } else {
-    static const char* const kTripNames[3] = {"OVP", "OCP", "OTP"};
-    static const uint8_t kTripBits[3] = {kTripOvp, kTripOcp, kTripOtp};
-    for (int ch = 0; ch < 2; ++ch) {
-      const RailData d = railData(ch, t, link);
-      char part[40] = "";
-      for (int k = 0; k < 3; ++k) {
-        if (d.trip_flags & kTripBits[k]) {
-          strncat(part, part[0] ? " " : "", sizeof(part) - strlen(part) - 1);
-          strncat(part, kTripNames[k], sizeof(part) - strlen(part) - 1);
-        }
-      }
-      if (part[0]) {
-        char entry[56];
-        snprintf(entry, sizeof(entry), "%sCH%d %s", buf[0] ? "   " : "", ch + 1, part);
-        strncat(buf, entry, sizeof(buf) - strlen(buf) - 1);
-      }
-    }
-    if (t.status & 0x08u) strncat(buf, buf[0] ? "   THERM WARN" : "THERM WARN", sizeof(buf) - strlen(buf) - 1);
-    if (buf[0]) {
-      color = UiTheme::kError;
-    } else {
-      strcpy(buf, "NO FAULTS");
+    uint8_t trips[2] = {};
+    for (int ch = 0; ch < 2; ++ch) trips[ch] = railData(ch, t, link).trip_flags;
+    const uint8_t unobserved =
+        telemetry_validity::unobservedProtection(t.last_v12_mV, t.last_v3v3_mV, t.last_temp_C);
+    switch (telemetry_validity::formatFaultRow(buf, sizeof(buf), trips[0], trips[1],
+                                                (t.status & 0x08u) != 0u, unobserved)) {
+      case telemetry_validity::FaultSummary::TripsReported:
+        color = UiTheme::kError;
+        break;
+      case telemetry_validity::FaultSummary::NoTripsIncomplete:
+        color = UiTheme::kAccentWarn;
+        break;
+      case telemetry_validity::FaultSummary::NoFaults:
+        break;
     }
   }
   *out_color = color;
@@ -4282,6 +4335,9 @@ void refreshMicroLive(const DisplayTelemetry& t, uint32_t now_ms) {
   } else if (link == LinkState::Demo) {
     note = "DEMO DATA - SIMULATED";
     note_color = UiTheme::kDemo;
+  } else if (d.sensor_na) {
+    note = "SENSOR N/A - no valid reading";
+    note_color = UiTheme::kAccentWarn;
   } else if (!d.have_reading) {
     note = "NO CH2 DATA (legacy frame)";
   } else if (stale) {
@@ -4343,9 +4399,12 @@ void update_telemetry_labels() {
 
   if (lbl_graph_stats) {
     char gbuf[48];
-    snprintf(gbuf, sizeof(gbuf), "n=%lu\nT=%uC\nerr=%lu",
+    char tc[8];
+    if (telemetry_validity::tempValid(t.last_temp_C)) snprintf(tc, sizeof(tc), "%uC", static_cast<unsigned>(t.last_temp_C));
+    else strcpy(tc, "N/A");
+    snprintf(gbuf, sizeof(gbuf), "n=%lu\nT=%s\nerr=%lu",
              static_cast<unsigned long>(trend_count),
-             static_cast<unsigned>(t.last_temp_C),
+             tc,
              static_cast<unsigned long>(t.err_count));
     setLabel(lbl_graph_stats, gbuf);
   }
@@ -4368,16 +4427,28 @@ void printStatus() {
 void printRxStatus() {
   const auto t = disp_link_slave::snapshot();
   const uint32_t age_ms = (t.last_rx_ms == 0) ? 0 : (millis() - t.last_rx_ms);
-  Serial.printf("rx frames=%lu errs=%lu uart=%lu seq=%u V5=%u mV I5=%d mA V3=%u mV I3=%d mA T=%uC st=0x%02X pf=0x%02X ext=%u age=%lu ms uartB=%lu\n",
+  using namespace telemetry_validity;
+  char v5[12], i5[12], v3[12], i3[12], tc[8];
+  if (voltageValid(t.last_v5_mV)) snprintf(v5, sizeof(v5), "%u mV", static_cast<unsigned>(t.last_v5_mV));
+  else strcpy(v5, "N/A");
+  if (currentValid(t.last_i5_mA)) snprintf(i5, sizeof(i5), "%d mA", static_cast<int>(t.last_i5_mA));
+  else strcpy(i5, "N/A");
+  if (voltageValid(t.last_v3v3_mV)) snprintf(v3, sizeof(v3), "%u mV", static_cast<unsigned>(t.last_v3v3_mV));
+  else strcpy(v3, "N/A");
+  if (currentValid(t.last_i3v3_mA)) snprintf(i3, sizeof(i3), "%d mA", static_cast<int>(t.last_i3v3_mA));
+  else strcpy(i3, "N/A");
+  if (tempValid(t.last_temp_C)) snprintf(tc, sizeof(tc), "%uC", static_cast<unsigned>(t.last_temp_C));
+  else strcpy(tc, "N/A");
+  Serial.printf("rx frames=%lu errs=%lu uart=%lu seq=%u V5=%s I5=%s V3=%s I3=%s T=%s st=0x%02X pf=0x%02X ext=%u age=%lu ms uartB=%lu\n",
                 static_cast<unsigned long>(t.rx_count),
                 static_cast<unsigned long>(t.err_count),
                 static_cast<unsigned long>(t.i2c_rx_count),
                 static_cast<unsigned>(t.last_seq),
-                static_cast<unsigned>(t.last_v5_mV),
-                static_cast<int>(t.last_i5_mA),
-                static_cast<unsigned>(t.last_v3v3_mV),
-                static_cast<int>(t.last_i3v3_mA),
-                static_cast<unsigned>(t.last_temp_C),
+                v5,
+                i5,
+                v3,
+                i3,
+                tc,
                 static_cast<unsigned>(t.status),
                 static_cast<unsigned>(t.protection_flags),
                 static_cast<unsigned>(t.has_extended ? 1 : 0),
@@ -4441,6 +4512,17 @@ void printLogStatus() {
                 static_cast<unsigned long>(newest.t_ms - oldest.t_ms));
 }
 
+// "mV,V" / "mA,A" cells; both empty when the host reported the reading unavailable.
+void csvVoltagePair(char* buf, size_t len, uint16_t mV) {
+  if (telemetry_validity::voltageValid(mV)) snprintf(buf, len, "%u,%.3f", static_cast<unsigned>(mV), mV / 1000.0f);
+  else snprintf(buf, len, ",");
+}
+
+void csvCurrentPair(char* buf, size_t len, int16_t mA) {
+  if (telemetry_validity::currentValid(mA)) snprintf(buf, len, "%d,%.3f", static_cast<int>(mA), mA / 1000.0f);
+  else snprintf(buf, len, ",");
+}
+
 void dumpLogCsv(int limit) {
   if (trend_count == 0) {
     Serial.println("csv: no samples");
@@ -4461,25 +4543,24 @@ void dumpLogCsv(int limit) {
   Serial.println("idx,t_ms,seq,v12_mV,v12_V,i12_mA,i12_A,rx_count,err_count,uart_frames,"
                  "v3v3_mV,v3v3_V,i3v3_mA,i3v3_A,has_ch2,demo");
   size_t out_idx = 0;
+  char v12[24], i12[24], v3[24], i3[24];
   for (size_t i = start_logical; i < trend_count; ++i) {
     const TrendSample& s = trendAt(i);
-    Serial.printf("%lu,%lu,%u,%u,%.3f,%d,%.3f,%lu,%lu,%lu,",
+    csvVoltagePair(v12, sizeof(v12), s.v12_mV);
+    csvCurrentPair(i12, sizeof(i12), s.i12_mA);
+    Serial.printf("%lu,%lu,%u,%s,%s,%lu,%lu,%lu,",
                   static_cast<unsigned long>(out_idx++),
                   static_cast<unsigned long>(s.t_ms),
                   static_cast<unsigned>(s.seq),
-                  static_cast<unsigned>(s.v12_mV),
-                  s.v12_mV / 1000.0f,
-                  static_cast<int>(s.i12_mA),
-                  s.i12_mA / 1000.0f,
+                  v12,
+                  i12,
                   static_cast<unsigned long>(s.rx_count),
                   static_cast<unsigned long>(s.err_count),
                   static_cast<unsigned long>(s.uart_count));
     if (s.has_ch2) {
-      Serial.printf("%u,%.3f,%d,%.3f",
-                    static_cast<unsigned>(s.v3v3_mV),
-                    s.v3v3_mV / 1000.0f,
-                    static_cast<int>(s.i3v3_mA),
-                    s.i3v3_mA / 1000.0f);
+      csvVoltagePair(v3, sizeof(v3), s.v3v3_mV);
+      csvCurrentPair(i3, sizeof(i3), s.i3v3_mA);
+      Serial.printf("%s,%s", v3, i3);
     } else {
       Serial.print(",,,");
     }
