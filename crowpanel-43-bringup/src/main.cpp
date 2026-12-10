@@ -55,7 +55,10 @@ constexpr uint16_t kSetupCh2LimitMax_mA = 2000;
 constexpr uint16_t kSetupStep_mA = 50;
 
 // Dashboard (Main overview + channel detail)
-constexpr uint32_t kLinkStaleMs = 1500;
+// The STM32 publishes one telemetry frame every 5000 ms (stm32-bluepill-bringup/src/main.cpp,
+// `now - lastMs >= 5000`). STALE means a frame is overdue, not merely "between frames".
+constexpr uint32_t kHostTelemetryPeriodMs = 5000;
+constexpr uint32_t kLinkStaleMs = kHostTelemetryPeriodMs + kHostTelemetryPeriodMs / 2;
 constexpr uint32_t kDashboardRefreshMs = 100;
 constexpr uint32_t kLimitGetRetryMs = 1200;
 constexpr uint32_t kOutputAckTimeoutMs = 1500;
@@ -1050,7 +1053,7 @@ void refreshSettingsScreenLabels(bool force) {
   lv_label_set_text(lbl_settings_hint, settings_state.hint);
 
   const DisplayTelemetry t = get_display_telemetry();
-  const bool link_live = demo_mode || (t.last_rx_ms != 0 && (now_ms - t.last_rx_ms) <= 1500);
+  const bool link_live = demo_mode || (t.last_rx_ms != 0 && (now_ms - t.last_rx_ms) <= kLinkStaleMs);
   char body[420];
 
   if (settings_state.selected == SettingsMenu::System) {
@@ -3185,7 +3188,7 @@ RailStatus railStatus(const RailData& d, LinkState link, char* note_buf, size_t 
     return {"OUTPUT ?", "Waiting for host GET OUTPUT reply", UiTheme::kUnknown};
   }
   if (d.cmd == output_ctl::ChState::Off) return {"OUTPUT OFF", "Host reports channel OFF", UiTheme::kUnknown};
-  if (!d.enabled) return {"ON - RAIL LOW", "Commanded ON; V below min - check", UiTheme::kAccentWarn};
+  if (!d.enabled) return {"ON - RAIL LOW", "Commanded ON; V below min", UiTheme::kAccentWarn};
   if (!d.have_limit) return {"ON - LIMIT UNKNOWN", "No confirmed Iset yet", UiTheme::kUnknown};
   if (d.limit_mA == 0u) return {"LIMIT 0.000 A", "Zero-limit meaning unverified", UiTheme::kAccentWarn};
   if (d.i_mA >= static_cast<int32_t>(d.limit_mA)) {
@@ -3323,7 +3326,7 @@ void refreshChannelButton(TopBar& b, LinkState link) {
   } else if (link != LinkState::Live) {
     sub = (link == LinkState::Stale) ? "stale - no control" : "no link - no control";
   } else if (action == ChTap::RequestOff) {
-    sub = (s == ChState::On) ? "tap to turn OFF" : "unknown - tap = OFF";
+    sub = (s == ChState::On) ? "tap to turn OFF" : "unknown - tap OFF";
     style = (s == ChState::On) ? 2 : 1;
   } else if (action == ChTap::OpenOnConfirm) {
     sub = "tap to turn ON";
