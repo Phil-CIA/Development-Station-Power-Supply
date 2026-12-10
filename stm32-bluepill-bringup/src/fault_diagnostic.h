@@ -6,6 +6,31 @@
 
 namespace fault_diagnostic {
 
+struct InterruptRegisters {
+  uint8_t p0;
+  uint8_t p1;
+  bool p0_valid;
+  bool p1_valid;
+};
+
+template <typename ReadRegister>
+InterruptRegisters readInterruptRegisters(ReadRegister read) {
+  InterruptRegisters result = {};
+  result.p0_valid = read(0x06, result.p0);
+  result.p1_valid = read(0x07, result.p1);
+  return result;
+}
+
+inline void formatInterruptRegisters(char* buf, size_t size,
+                                     const InterruptRegisters& regs, bool int_high) {
+  char p0[5] = "ERR";
+  char p1[5] = "ERR";
+  if (regs.p0_valid) snprintf(p0, sizeof(p0), "%02X", static_cast<unsigned>(regs.p0));
+  if (regs.p1_valid) snprintf(p1, sizeof(p1), "%02X", static_cast<unsigned>(regs.p1));
+  snprintf(buf, size, "intdiag INT=%s int_p0=%s int_p1=%s (0=enabled)",
+           int_high ? "HIGH" : "LOW", p0, p1);
+}
+
 inline void format(char* buf, size_t size, bool valid, uint8_t inputs,
                    bool int_before_high, bool int_after_high,
                    bool event_valid, bool event_active) {

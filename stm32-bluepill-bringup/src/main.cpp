@@ -464,7 +464,7 @@ uint32_t crc32(const uint8_t* data, size_t len) {
 void printCommandHelp() {
   logConsole("cmd core: HELP DIAG D9ON D9OFF CALSHOW CFGSHOW CALSET CFGSAVE CFGLOAD CFGRESET CFGERASE");
 #if STM32_ENABLE_BRINGUP_BENCH_COMMANDS
-  logConsole("cmd bench: FTEST AHTNOW AHTRESET SRTEST D9FLASH HBON HBOFF Q1/2/3/4/5/9ON/OFF Q39ON/OFF Q612ON/OFF QSTATE QSEQ INAPROBE INANOW INARAILS INADIAG AWPROBE AWMODE AWHB AWP10ON AWP10OFF Q9DIAG FAULTDIAG");
+  logConsole("cmd bench: FTEST AHTNOW AHTRESET SRTEST D9FLASH HBON HBOFF Q1/2/3/4/5/9ON/OFF Q39ON/OFF Q612ON/OFF QSTATE QSEQ INAPROBE INANOW INARAILS INADIAG AWPROBE AWMODE AWHB AWP10ON AWP10OFF Q9DIAG FAULTDIAG INTDIAG");
 #endif
   logConsole("udi: CMD:OUTPUT ON|OFF ; CMD:GET OUTPUT|STATE|CFGREC|ILIM CH1|CH2 ; CMD:ILIM CH1|CH2 <mA>");
 }
@@ -476,7 +476,8 @@ bool isBenchOnlyCommandName(const String& cmd) {
          cmd == "Q9ON" || cmd == "Q9OFF" || cmd == "Q39ON" || cmd == "Q39OFF" || cmd == "Q612ON" ||
          cmd == "Q612OFF" || cmd == "QSTATE" || cmd == "QSEQ" || cmd == "INAPROBE" || cmd == "INANOW" ||
          cmd == "INARAILS" || cmd == "INADIAG" || cmd == "AWPROBE" || cmd == "AWMODE" || cmd == "AWHB" ||
-         cmd == "AWP10ON" || cmd == "AWP10OFF" || cmd == "Q9DIAG" || cmd == "FAULTDIAG";
+         cmd == "AWP10ON" || cmd == "AWP10OFF" || cmd == "Q9DIAG" || cmd == "FAULTDIAG" ||
+         cmd == "INTDIAG";
 }
 
 bool i2cPing(uint8_t address) {
@@ -1275,6 +1276,18 @@ void handleCommand(const String& cmd_in) {
   }
 
 #if STM32_ENABLE_BRINGUP_BENCH_COMMANDS
+  if (cmd == "INTDIAG") {
+    const auto regs = fault_diagnostic::readInterruptRegisters(
+        [](uint8_t reg, uint8_t& value) {
+          return i2cReadReg8(AW95XX_ADDR_ACTIVE, reg, value);
+        });
+    const bool int_high = digitalRead(PIN_AW9523_INT) == HIGH;
+    char msg[96];
+    fault_diagnostic::formatInterruptRegisters(msg, sizeof(msg), regs, int_high);
+    logConsole(msg);
+    return;
+  }
+
   if (cmd == "FAULTDIAG") {
     const bool int_before_high = digitalRead(PIN_AW9523_INT) == HIGH;
     const bool valid = serviceAw9523FaultPath(true);
