@@ -341,9 +341,9 @@ success or failure, P0.6/P0.7, INT before/after, and the last shared event.
 Reading P0 acknowledges its interrupt (AW9523B datasheet p. 11); the command
 can update the cached fault summary and emit a normal event, but does not write
 AW output/configuration registers. The sample does not verify input mode or
-physical wiring. This source change is not a flash or bench observation, and
-an idle reading does not demonstrate a fault transition or INT delivery. A
-transient that ends before the sample may be acknowledged without being seen.
+physical wiring. An idle reading does not demonstrate a fault transition or
+INT delivery. A transient that ends before the sample may be acknowledged
+without being seen.
 
 No fault injection, hardware modification, flash, reset or output command is
 authorized by this source review. Record any naturally occurring fault events
@@ -351,6 +351,32 @@ and timestamps without inducing them. Idle-only observations cannot establish
 assert/clear behavior, fault-input wiring or response time; an approved
 end-to-end observation method remains outstanding. Keep channel ON held until
 the chosen observation mechanism and its response are validated.
+
+#### Fault diagnostic bench observation (2026-12-10)
+
+With the operator's approval and reported outputs off and loads disconnected,
+the F405 diagnostic image at `b556b75` was programmed and verified via
+ST-Link, then reset. The image was 67,212 bytes, SHA-256
+`BC4D8C572DF18CCBCD266C599AA5A935E3557DB36C36250B4DD0BBE276C33EC5`.
+Two fresh 1 MiB internal-flash backups matched, SHA-256
+`58EC58BEB4BCA506094EA5E9A68A5FF22B5759424C38B5C203E9ADF3B196297A`;
+their first 66,876 bytes matched the previously recorded #137 image hash.
+The backups are in the fault-diagnostic session's `files` directory. Restore
+was not tested; these are not backups of external flash.
+
+On the F405 USB console, `FAULTDIAG` returned `sample=OK`, P0.6 and P0.7
+HIGH, `INT_before=LOW`, `INT_after=LOW`, and `last_evt=CLEAR`, including on
+two repeated reads. `QSTATE` returned `p0=0x00 c0=0xC0` with Q1/Q2/Q3/Q4/Q5/Q9
+all zero. This confirms register readback, not measured output voltages or
+working fault transitions. Each diagnostic P0 read acknowledges its interrupt;
+the persistent LOW at PB14 does not by itself identify why it is low.
+
+Source inspection also found that `Adafruit_AW9523::begin()` disables all
+GPIO interrupts, and the application does not subsequently enable the P0.6
+or P0.7 interrupts. The live interrupt-enable registers were not read back.
+This is a distinct firmware issue to address before relying on interrupt
+delivery; it does not explain the observed PB14 LOW on its own. No fault was
+injected or output ON command sent, and channel ON remains held.
 
 #### Software OUTPUT OFF restored (2026-12-08 09:17)
 
