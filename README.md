@@ -18,20 +18,20 @@ This is the active working repo for the full bench-supply platform, not just a s
 Start here. Detailed evidence limits are in the sections below and in
 `docs/FIRMWARE_DEVELOPMENT_PLAN.md`.
 
-**Now — first light on Rev-D:** turn one rail on safely from the F405 and see
-real V/I over USB CDC, then on the CrowPanel. Bench steps:
+**Done — first light on Rev-D (2026-12-10):** per-channel `OUTPUT CH1|CH2
+ON|OFF` / `STOP ALL` switch both rails from the F405; both hold under 10 Ω
+with the bench limit at ~1.3 A (the earlier dropout was the ~300 mA limit);
+calibrated telemetry current matches a series ammeter within 1% (CH1
+`ig5=0.74194`, CH2 `ig3=0.70602`). Details: F405 bench record in
+`docs/FIRMWARE_DEVELOPMENT_PLAN.md`, steps in
 [docs/REVD_FIRST_LIGHT_RUNSHEET.md](docs/REVD_FIRST_LIGHT_RUNSHEET.md).
 
-1. Meter check of PB14 / `AW9523_INT` (J18 pin 4): pull-up present? Does the
-   line release after the AW input port is read or the AW is reset? Record the
-   result under #126. No further interrupt-diagnostic firmware.
-2. Per-channel output commands per the #128 contract: `OUTPUT CH1|CH2 ON|OFF`,
-   `STOP ALL`, `GET OUTPUT`; `OUTPUT ON` rejected; boot is all OFF.
-3. First-light bench run: low current limit, no load, then light load; compare
-   INA telemetry with a meter; record in the F405 bench record.
+**Now — CrowPanel output controls** (#128/#78): Main = STOP ALL only, Detail =
+two-step ON and OFF per channel, live V/I. The current panel still sends the
+rejected legacy `OUTPUT ON`.
 
-**Next:** CrowPanel output controls (Main = STOP ALL, Detail = two-step ON and
-OFF, live V/I) under #128/#78; CV/CC truth (#77); VSET/MODE (#73).
+**Next:** CV/CC truth (#77); VSET/MODE (#73); incoming 12 V monitor reads
+0.7–1.5 V below the meter (console-only, uncalibrated).
 
 **Parked** (label `parked`): fan control (#31–#36), startup self-tests
 (#37–#40), WiFi clock (#82), next hardware revision (#95), spare-ADC rails
