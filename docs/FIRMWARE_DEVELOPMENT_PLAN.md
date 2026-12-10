@@ -5,7 +5,16 @@ work going forward, replacing "figure it out from old handoff docs" with a
 single tracked list. Follow `docs/SYSTEM_DEVELOPMENT_WORKFLOW.md` for how to
 branch, PR, and merge each item below.
 
-## Immediate execution priority (2026-12-08)
+## Immediate execution priority (2026-12-10)
+
+Fresh-start reset: the AW9523 interrupt diagnostics (#137–#139) are merged
+and parked. The PB14 LOW question is answered with a meter, not more
+firmware. The current firmware stage is per-channel output commands per the
+#128 contract, followed by a first-light bench run (one rail ON, INA telemetry
+vs meter). See the README "Now / Next / Parked" block. Superseded F103/Rev-C
+bucket-evidence issues (#56, #58–#60) are closed.
+
+### Earlier priority record (2026-12-08)
 
 The user reports the assembled Rev-D F405/SuperMini HAT matches the `My_Edits`
 PCB preserved by #130. Limited isolated tests are recorded in the initial

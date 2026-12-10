@@ -13,6 +13,29 @@ This is the active working repo for the full bench-supply platform, not just a s
 - USB hub board files and next-iter reference cleanup
 - bring-up notes, pin maps, and display evaluation references
 
+## Now / Next / Parked (2026-12-10)
+
+Start here. Detailed evidence limits are in the sections below and in
+`docs/FIRMWARE_DEVELOPMENT_PLAN.md`.
+
+**Now — first light on Rev-D:** turn one rail on safely from the F405 and see
+real V/I over USB CDC, then on the CrowPanel.
+
+1. Meter check of PB14 / `AW9523_INT` (J18 pin 4): pull-up present? Does the
+   line release after the AW input port is read or the AW is reset? Record the
+   result under #126. No further interrupt-diagnostic firmware.
+2. Per-channel output commands per the #128 contract: `OUTPUT CH1|CH2 ON|OFF`,
+   `STOP ALL`, `GET OUTPUT`; `OUTPUT ON` rejected; boot is all OFF.
+3. First-light bench run: low current limit, no load, then light load; compare
+   INA telemetry with a meter; record in the F405 bench record.
+
+**Next:** CrowPanel output controls (Main = STOP ALL, Detail = two-step ON and
+OFF, live V/I) under #128/#78; CV/CC truth (#77); VSET/MODE (#73).
+
+**Parked** (label `parked`): fan control (#31–#36), startup self-tests
+(#37–#40), WiFi clock (#82), next hardware revision (#95), spare-ADC rails
+(#122), LED policy (#125). F103 profile work stays closed.
+
 ## Current restart direction (2026-12-08)
 
 The user reports the assembled Rev-D STM32F405/SuperMini HAT matches the
