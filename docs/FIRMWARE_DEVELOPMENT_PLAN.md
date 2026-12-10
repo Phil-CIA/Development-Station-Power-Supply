@@ -141,6 +141,7 @@ regulator INT wire reconnected, J18.4 measured 3.28 V to GND.
 | C11 | `CMD:STOP ALL`, `QSTATE` | `ACK:STOP ALL`, `EVT:OUTPUT OFF`; all gate bits 0 | `0x00` | CH1 0.0032; CH2 0.0035 | not read | 0.213 A | PASS |
 | C12 | `CMD:OUTPUT ON`, `QSTATE`, safety `CMD:STOP ALL` | expected `ERR:OUTPUT ON unsupported`; then STOP ACK/OFF | `0x00` | CH1 0.0036; CH2 0.0031 | not read | 0.212 A | PASS (negative test) |
 | D1 | 10 ohm on CH1, `CMD:OUTPUT CH1 ON`, then `QSTATE`, `INANOW` | ACK/EVT ON, then unexpected `p0=0x00`; safety STOP ACK/OFF | `0x00` / `c0=0x00` immediately after ACK | CH1 0 V reported after STOP; CH2 not recorded | 5 V CH1 0.000 V / 0.00 mA; 3V3 all 0.000 V | 0 A reported after STOP | FAIL |
+| D1 retry | 10 ohm on CH1, `CMD:OUTPUT CH1 ON` | ACK/EVT ON, then USB CDC COM4 disappeared before QSTATE/INA; after re-enumeration, safety STOP ACK/OFF and `FAULTDIAG` remained clear | `0x00` after STOP | CH1 0 V; CH2 0 V after STOP | QSTATE/INA not captured before disconnect | 210 mA reported | FAIL |
 | D2 | 10 ohm on CH2 | not run | — | — | — | — | NOT RUN |
 
 Part C confirmed no-load mapping: CH1 followed AW P0.1 / `Q2`, and CH2
@@ -150,6 +151,12 @@ INA showed 0 V; the operator then reported 0 V on CH1 after the safety STOP.
 `FAULTDIAG` after STOP still reported `sample=OK`, both fault sums HIGH, and
 INT HIGH. D2 was not attempted. Therefore the physical channel mapping is
 confirmed for no-load operation, while loaded operation is not yet validated.
+The D1 retry also disappeared from USB CDC immediately after the ACK/EVT ON
+pair and did not allow an immediate QSTATE/INA sample. It re-enumerated, then
+STOP ALL restored and confirmed `p0=0x00`; both outputs measured 0 V and the
+supply display showed 210 mA. A follow-up `FAULTDIAG` still reported OK/HIGH
+fault inputs with INT HIGH. This does not support blaming AW9523 INT for the
+loaded reset/dropout; the failure mechanism remains open.
 
 Reproducible isolated LED, USB, I2C, and UDI test projects are under
 `stm32-bluepill-bringup/revd_*_test_project/`; the UDI diagnostic was the last
