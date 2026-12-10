@@ -14,6 +14,18 @@ firmware. The current firmware stage is per-channel output commands per the
 vs meter). See the README "Now / Next / Parked" block. Superseded F103/Rev-C
 bucket-evidence issues (#56, #58–#60) are closed.
 
+Per-channel output contract as implemented (bench steps in
+`docs/REVD_FIRST_LIGHT_RUNSHEET.md`):
+
+- CH1 = AW P0.1 high path (Q2/Q8) with P0.2 low path (Q1/Q7) held off; CH2 =
+  P0.3 high path (Q5/Q11) with P0.4 low path (Q4/Q10) held off. This follows
+  the 2026-10-07 bench evidence, where terminal output followed `Q2ON` /
+  `Q5ON` / `Q4ON` with Q3/Q9 low. It corrects the earlier "CH2 = P0.5 → Q9"
+  note below: P0.0/P0.5 (Q3/Q9) are buck ON/OFF controls and are not used.
+- ON requires a fresh, readable, clear AW fault sample; writes are verified by
+  readback; failures report `UNKNOWN`, never `OFF`; boot is always OFF.
+- `OUTPUT` no longer drives or persists D9 (heartbeat indicator only).
+
 ### Earlier priority record (2026-12-08)
 
 The user reports the assembled Rev-D F405/SuperMini HAT matches the `My_Edits`

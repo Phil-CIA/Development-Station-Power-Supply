@@ -19,7 +19,8 @@ Start here. Detailed evidence limits are in the sections below and in
 `docs/FIRMWARE_DEVELOPMENT_PLAN.md`.
 
 **Now — first light on Rev-D:** turn one rail on safely from the F405 and see
-real V/I over USB CDC, then on the CrowPanel.
+real V/I over USB CDC, then on the CrowPanel. Bench steps:
+[docs/REVD_FIRST_LIGHT_RUNSHEET.md](docs/REVD_FIRST_LIGHT_RUNSHEET.md).
 
 1. Meter check of PB14 / `AW9523_INT` (J18 pin 4): pull-up present? Does the
    line release after the AW input port is read or the AW is reset? Record the
