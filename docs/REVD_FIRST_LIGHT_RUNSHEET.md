@@ -125,7 +125,10 @@ Raise the supply limit to about 1 A. One channel at a time, then STOP ALL.
 
 D1 failed: with 10 Ω on CH1 the controller dropped out. Right after the ACK,
 `QSTATE` showed `c0=0x00`, meaning the regulator AW9523 itself had reset
-(firmware policy is `c0=0xC0`). It runs on +3.3V Boot, so that rail dipped.
+(firmware policy is `c0=0xC0`). It runs on +3.3V Boot, so that rail most
+likely dipped. This is the operator's observation and the likely cause, not
+a proven root cause: no +3.3V reading or scope trace was captured. All
+outputs were left OFF afterwards.
 
 Power path (regulator Rev-C netlist): J3 → F1 → **RT1 (5 Ω cold NTC)** →
 +12V → three LM2596 bucks (U2 CH1, U4 CH2, U8 +5V_Boot). +3.3V Boot is made
@@ -153,7 +156,7 @@ Steps (outputs OFF before each change; meter or scope on +12V at J7.4):
 - If E3 fails with J7.4 steady but J7.3 collapsing: the HAT 3.3 V regulator
   or the +5V_Boot path is the issue. Measure J7.2 (+5V_Boot) during the step.
 
-Firmware after `e9620ad`: if the AW9523 resets, the firmware logs
+Firmware from `be20011` on: if the AW9523 resets, the firmware logs
 `aw95xx: reset detected ...`, re-initialises it, forces both channels to a
 confirmed OFF and sends `EVT:OUTPUT OFF`. `GET OUTPUT` therefore no longer
 reports a channel ON that the reset dropped. Reflash before Part E.
