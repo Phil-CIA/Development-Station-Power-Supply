@@ -378,6 +378,21 @@ This is a distinct firmware issue to address before relying on interrupt
 delivery; it does not explain the observed PB14 LOW on its own. No fault was
 injected or output ON command sent, and channel ON remains held.
 
+The next source-only diagnostic, `INTDIAG`, reads AW9523 interrupt-enable
+registers 06H/07H and the MCU INT pin without reading either input register or
+writing AW configuration. A zero bit enables its interrupt; P0 bits 6 and 7
+are the fault inputs. Each register reports `ERR` independently on read failure.
+This command alone does not acknowledge an interrupt, but the normal firmware
+loop still reads P0 while PB14 is LOW and may acknowledge a transient. P1
+interrupts, if enabled, are acknowledged by reading P1, not P0; do not read P1
+solely to clear an unexplained LOW without an approved observation plan.
+The register values and MCU pin level cannot establish continuity or identify
+what is holding the line LOW. `INTDIAG` is not present in the flashed
+`b556b75` image; loading a new image and resetting require specific operator
+approval and a current safe setup. Internal-flash backups were recorded above,
+but their accessibility and suitability must be checked before any future
+flash; restore has not been tested.
+
 #### Software OUTPUT OFF restored (2026-12-08 09:17)
 
 Before further bench work, software OUTPUT OFF was restored from the CrowPanel
