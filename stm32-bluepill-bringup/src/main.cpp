@@ -46,6 +46,10 @@ static const uint8_t AW95XX_ADDR_ACTIVE = 0x58;
 static const uint8_t AW95XX_REG_OUTPUT_P0 = 0x02;
 static const uint8_t AW95XX_REG_OUTPUT_P1 = 0x03;
 static const uint8_t AW95XX_REG_INPUT_P0 = 0x00;
+static const uint8_t AW95XX_REG_INPUT_P1 = 0x01;
+// Interrupt enable registers: 0 = enabled (AW9523B datasheet p. 18).
+static const uint8_t AW95XX_REG_INT_EN_P0 = 0x06;
+static const uint8_t AW95XX_REG_INT_EN_P1 = 0x07;
 static const uint8_t AW95XX_REG_CONFIG_P0 = 0x04;
 static const uint8_t AW95XX_REG_CONFIG_P1 = 0x05;
 static const uint8_t AW95XX_REG_GCR = 0x11;      // Global control register
@@ -2134,6 +2138,24 @@ void aw95xxBootInit() {
 
   // Keep P1.0 low by default as well.
   (void)aw95xxWriteP10(false);
+
+  // Interrupts only on the P0.6/P0.7 fault inputs, none on P1, then read both
+  // input ports to clear anything latched since AW power-up/reset.
+  const uint8_t int_en_p0 = static_cast<uint8_t>(~AW95XX_FAULT_SUM_INPUT_MASK);
+  uint8_t p0_in = 0;
+  uint8_t p1_in = 0;
+  const bool int_cfg_ok = i2cWriteReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INT_EN_P0, int_en_p0) &&
+                          i2cWriteReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INT_EN_P1, 0xFF) &&
+                          i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INPUT_P0, p0_in) &&
+                          i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INPUT_P1, p1_in);
+  char int_msg[96];
+  snprintf(int_msg,
+           sizeof(int_msg),
+           "aw95xx boot: int_en p0=0x%02X p1=0xFF %s INT=%s",
+           static_cast<unsigned>(int_en_p0),
+           int_cfg_ok ? "OK" : "FAIL",
+           digitalRead(PIN_AW9523_INT) == HIGH ? "HIGH" : "LOW");
+  logConsole(int_msg);
   aw95xxPrintModeRegs();
 }
 
@@ -2767,6 +2789,10 @@ bool sampleFaultSumFromAw9523() {
   if (!i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INPUT_P0, p0_in)) {
     return false;
   }
+  // P1 interrupts are only acknowledged by reading P1; do it so a latched P1
+  // interrupt (e.g. after an AW reset re-enables them) cannot hold INT low.
+  uint8_t p1_in = 0;
+  (void)i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INPUT_P1, p1_in);
 
   g_fault_input_snapshot = static_cast<uint8_t>(p0_in & AW95XX_FAULT_SUM_INPUT_MASK);
   g_fault_sum_active = control_policy::activeLowFaultSumActive(

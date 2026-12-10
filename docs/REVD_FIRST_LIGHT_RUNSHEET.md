@@ -33,6 +33,18 @@ Firmware: `stm32-bluepill-bringup` env `f405rg` built from the branch that adds
 
 ## Part A — PB14 / AW9523_INT meter check (information only)
 
+**Result (2026-12-10, operator):** J18.4 read LOW with the ribbon connected
+and floated to 3.3 V with the regulator-side INT wire removed. The regulator
+AW9523 (U5) is holding INT low. Cause found in firmware: the AW powers up and
+soft-resets with every interrupt enabled, the library then disables them, and
+the firmware only ever read the P0 input register. A P1 interrupt latched
+before that point can only be cleared by reading P1 (datasheet p. 11), so INT
+stayed low. The firmware now enables interrupts on P0.6/P0.7 only, disables
+P1, reads both input ports at boot, and reads P1 on every fault sample.
+Re-check after flashing (Part B step 3).
+
+Original check, kept for reference:
+
 Channel ON does **not** depend on INT: ON takes a fresh I2C fault sample. This
 check only explains the LOW seen on PB14.
 
@@ -58,6 +70,10 @@ Record: J18.4 V, U5.22 V, `FAULTDIAG` line, `INTDIAG` line.
    `pio run -e f405rg -t upload` from `stm32-bluepill-bringup`.
 2. Open the USB CDC console at 115200. Expect `output: boot CH1=OFF CH2=OFF`.
    If it says `boot OFF not confirmed`, stop.
+3. With the regulator INT wire reconnected, expect the boot line
+   `aw95xx boot: int_en p0=0x3F p1=0xFF OK INT=HIGH`, and J18.4 ≈ 3.3 V on the
+   meter. If INT is still LOW, note it under #126 and continue; channel ON
+   does not depend on INT.
 
 ## Part C — No-load first light
 
