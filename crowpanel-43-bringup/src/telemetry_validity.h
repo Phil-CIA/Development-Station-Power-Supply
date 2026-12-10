@@ -80,35 +80,6 @@ constexpr void rangeAddCurrent(Range& r, int16_t ma) {
   if (currentValid(ma)) rangeAdd(r, ma);
 }
 
-// ── Shared OUTPUT control ────────────────────────────────────────────────────
-// The host clears both enabled bits whenever a rail voltage is unavailable, so zero
-// bits prove OFF only when both rails carry real readings.
-enum class OutputState : uint8_t { Unknown, Off, On };
-
-constexpr OutputState outputStateOf(bool have_status, uint8_t status, uint8_t enabled_mask,
-                                    uint16_t ch1_mV, int16_t ch1_mA, uint16_t ch2_mV, int16_t ch2_mA) {
-  return !have_status                    ? OutputState::Unknown
-         : (status & enabled_mask) != 0u ? OutputState::On
-         : (classifyRail(true, ch1_mV, ch1_mA) == RailReading::Valid &&
-            classifyRail(true, ch2_mV, ch2_mA) == RailReading::Valid)
-             ? OutputState::Off
-             : OutputState::Unknown;
-}
-
-enum class OutputTap : uint8_t { None, RequestOff, OpenOnConfirm };
-
-// OFF stays available over a live link whatever the observed state; ON only from a proven OFF.
-constexpr OutputTap outputTapAction(bool link_live, bool busy, OutputState s) {
-  return (!link_live || busy) ? OutputTap::None
-         : (s == OutputState::Off) ? OutputTap::OpenOnConfirm
-                                   : OutputTap::RequestOff;
-}
-
-// Re-checked while the ON dialog is open and again when it is confirmed.
-constexpr bool outputOnStillAllowed(bool link_live, bool busy, OutputState s) {
-  return outputTapAction(link_live, busy, s) == OutputTap::OpenOnConfirm;
-}
-
 // ── Fault row ───────────────────────────────────────────────────────────────
 constexpr uint8_t kTripOvp = 1u;
 constexpr uint8_t kTripOcp = 2u;

@@ -22,6 +22,39 @@ merged PR so the next session can rebase / continue cleanly.
 - All host↔display messaging must conform to the UDI framing
   (`CMD:` / `ACK:` / `EVT:` / `ERR:`).
 
+## Output control (#128) — panel side implemented, bench evidence pending
+
+Supersedes every "shared OUTPUT" description further down (those sections are
+kept as history). Host side is PR #140. Branch
+`phil-cia-crowpanel-output-controls`; build-verified only.
+
+- **Main**: top-bar `STOP ALL` (red while any channel is ON or `?`). Sub-line
+  shows the host-reported state, e.g. `CH1 ON  CH2 OFF`; unknown is `?`,
+  never OFF. One tap, available in every link state, never blocked by a
+  pending command or ILIM write. Main has no ON path.
+- **Detail (CH1/CH2)**: a channel button (`CH1 OFF` / `tap to turn ON`) plus a
+  compact `STOP ALL`. OFF is one tap (also from `?`). ON opens
+  `TURN CHn ON?` (CANCEL / TURN ON, 10 s timeout) and is offered only from a
+  host-reported OFF over a live link, with no command in flight and no open
+  ILIM write. The dialog closes with a notice if any of that changes.
+- **Setup** no longer has an Output field; it shows `Outputs (read-only)`.
+- **State source**: `GET OUTPUT` replies and per-channel/STOP ACK, EVT and
+  write-fail ERR lines (`output_control.h`). Re-read every 3 s while known,
+  every 1.2 s while unknown. Any non-live link (stale/unknown/demo) or a
+  command without ACK within 1.5 s resets the affected channel to `?`.
+- **Pending command**: resolved only by its own ACK/ERR from the ordered FIFO
+  (exact match); a `GET OUTPUT` reply can no longer clear it early.
+- **Cards**: status shows `OUTPUT OFF` (host reports OFF), `OUTPUT ?`,
+  `ON - RAIL LOW` (commanded ON but the host's enabled bit is clear), or the
+  existing ON/limit states. ACK notices say `check measured V/I`; an ACK is
+  not shown as a measured rail.
+- D9 is not referenced by the panel.
+- Console aid: `UDI_OUTPUT CH1|CH2 ON|OFF` or `UDI_OUTPUT STOP` (no confirm).
+- Build-time checks: `output_control_checks.h` (parsing, exact matching,
+  tap policy, `?` never shown as OFF).
+
+Bench steps: `docs/REVD_FIRST_LIGHT_RUNSHEET.md` Part G.
+
 ## Rev-D HAT to CrowPanel bring-up plan
 
 **Status: isolated Rev-D UDI request/response observed; full integration remains open.**
@@ -421,7 +454,8 @@ after #71 reconciliation). Build: `pio run -d crowpanel-43-bringup -e crowpanel4
   read-only `FIXED` nominal voltage, read-only confirmed `Iset`, and an
   `EDIT LIMIT in Setup` button that opens the **existing** Setup editor on that
   channel's ILIM field (no dead Iset control, no new write path).
-- One shared OUTPUT button in the top bar of both screens, labelled
+- One shared OUTPUT button in the top bar of both screens (superseded by the
+  #128 output control section at the top of this file), labelled
   `CH1 + CH2 (shared)`. Existing `OUTPUT ON/OFF` command, no per-channel
   toggle. A send failure, host `ERR`, or a missing `ACK` within 1.5 s now shows
   a notice in the info strip; success is only shown by telemetry. The button is
@@ -523,7 +557,7 @@ build-verified, NOT yet re-flashed or re-photographed):**
 - CH1 color: pink/purple `0xFF79C6` replaced by yellow-green `0x84D82E` (tint
   `0x28361C`). Chosen to stay apart from CH2 teal `0x2DD4BF`, the yellow
   voltage text and the LIVE/OK green. Easy to change in `UiTheme::kCh1`.
-- OUTPUT widget: wider (240 px), sub-line `BOTH CHANNELS` /
+- OUTPUT widget (superseded by #128, see the top of this file): wider (240 px), sub-line `BOTH CHANNELS` /
   `BOTH - tap to turn ON|OFF`. OFF is one tap. ON now opens a confirmation
   dialog (`TURN OUTPUT ON?`, CANCEL / TURN ON, 10 s timeout) over a touch-blocking
   scrim; it closes with a notice if the link stops being live, closes silently

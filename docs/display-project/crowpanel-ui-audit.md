@@ -54,7 +54,7 @@
 |---------|----------|--------|------------------|-------------------|----------|
 | `btn_prev` ("Prev") | `setup_prev_btn_event_cb` → `handleSetupEncoderRotate(-1)` | ✅ yes | Moves field selection backward (Output / CH1 limit / CH2 limit) | Same — correct | — |
 | `btn_next` ("Next") | `setup_next_btn_event_cb` → `handleSetupEncoderRotate(1)` | ✅ yes | Moves field selection forward | Same — correct | — |
-| `btn_edit` ("Edit / Apply") | `setup_edit_btn_event_cb` → `handleSetupEncoderPress` | ✅ yes | First press enters edit mode; second press sends `CMD:OUTPUT ON/OFF` or `CMD:ILIM CHx <mA>` via `disp_link_slave::sendCommand` (UDI-conformant) | Same — correct, no changes needed | — |
+| `btn_edit` ("Edit / Apply") | `setup_edit_btn_event_cb` → `handleSetupEncoderPress` | ✅ yes | First press enters edit mode; second press sends `CMD:ILIM CHx <mA>` via the tracked `limitWrite` path. The Output field was removed by #128 (Setup never enables outputs; state shown read-only) | Same — correct, no changes needed | — |
 | `btn_done` ("Done") | `setup_done_btn_event_cb` → `handleSetupEncoderLongPress` | ✅ yes | Marks setup done, jumps to Main screen | Same — correct | — |
 | Field value edit (rotate while editing) | `handleSetupEncoderRotate` | ✅ yes | Adjusts `ch1_limit_mA`/`ch2_limit_mA` by `kSetupStep_mA`, or toggles `output_enabled` | No validation against `kSetupCh1LimitMax_mA`/`kSetupCh2LimitMax_mA` visible at the touch-button layer (only the physical encoder path clamps) — confirm clamp applies to button path too | D4 |
 
@@ -79,7 +79,7 @@
 | `create_nav_btn(status, "Graphs", ...)` | `nav_btn_event_cb` | ✅ yes | Navigates to Graph screen | Same — correct | — |
 | Output badge (`lbl_status_output`, "OUTPUT --") | `nav_btn_event_cb` (D2) | ✅ yes (D2) | Badge is now clickable and navigates to Setup screen (top status bar had no free space left for a dedicated "Setup" button — see D2 PR) | Same — closes the Main→Setup nav gap | Superseded by #78: badge removed; Setup is reached from the Main bottom nav |
 | (missing) nav to Settings screen | — | ✅ yes (#78 dashboard, build-verified; bench pending) | Main now has a bottom nav (Main/Setup/Graph/Settings); the old status bar and OUTPUT badge are gone | Same — closes the D2 follow-up | #78 |
-| `chip_main_run` (replaced) | `main_output_toggle_event_cb` (D3, reworked in #78) | ✅ yes (#78, build-verified; bench pending) | The shared OUTPUT button in the top bar of Main and Detail sends the same `CMD:OUTPUT ON`/`OFF`, now disabled unless the link is live with an extended frame, and shows send failure / ERR / missing ACK. Output "on" is CH1 or CH2 enabled bit (was CH1 only) | Same | #78 |
+| `chip_main_run` (replaced) | `stop_all_event_cb` + `channel_output_event_cb` (#128; was `main_output_toggle_event_cb`) | ✅ yes (build-verified; bench pending) | Main top bar is `STOP ALL` only. Detail adds this channel's ON (two-step confirm) / OFF and a compact `STOP ALL`. State comes from `GET OUTPUT` and the command's own ACK/ERR/EVT; unknown shows `?` | Same | #128 |
 
 **Style constants used:** `lv_font_montserrat_16/14/12`, `UiTheme::kAccentV/kAccentI/kAccentWarn/kAccentOk`, state chips via `create_state_chip`.
 

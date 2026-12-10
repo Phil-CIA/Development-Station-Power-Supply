@@ -26,10 +26,9 @@ Firmware: `stm32-bluepill-bringup` env `f405rg` built from the branch that adds
   `UNKNOWN`; use `CMD:STOP ALL` to get back to a confirmed OFF.
 - An ACK is the commanded state, not a measured rail. The meter is the truth.
 - On the USB/debug console, prefix with `CMD:`. The CrowPanel link uses the same
-  commands. Current CrowPanel firmware still sends `OUTPUT ON` from Main; that
-  is now rejected until the panel is updated (Main = STOP ALL only). Known
-  panel follow-up: a `GET OUTPUT` reply arriving while an OUTPUT command is
-  pending can clear that pending command early (prefix match on `OUTPUT`).
+  commands. CrowPanel firmware on `phil-cia-crowpanel-output-controls` uses
+  them (Main = STOP ALL only, per-channel ON/OFF on Detail); older panel images
+  still send the rejected `OUTPUT ON`. See Part G.
 
 ## Part A — PB14 / AW9523_INT meter check (information only)
 
@@ -199,6 +198,30 @@ operator approves that gate, F5 must be re-measured under it before any CH2
 (First CH1 run: raw 620 mA vs 458 mA ammeter, ratio 1.354; `ig5 = 0.74194`
 predicts 460 mA. The first F4 "fail" read the raw line, before `INANOW`
 printed the calibrated value.)
+
+## Part G — CrowPanel output controls (#128 panel side)
+
+Flash the panel from branch `phil-cia-crowpanel-output-controls` with
+`scripts\guarded-flash.ps1 -Target crowpanel -Action upload`. F405 image
+unchanged. 10 Ω on each channel, meter on each output, supply limit as in
+Part D. Watch the CrowPanel console for `udi ack/err/evt` lines.
+
+| Step | Action | Expect |
+|---|---|---|
+| G1 | Boot both; wait for LIVE | Main `STOP ALL` sub-line `CH1 OFF  CH2 OFF`; cards `OUTPUT OFF`. Before the first `GET OUTPUT` reply: `CH1 ?  CH2 ?` / `OUTPUT ?`, never OFF |
+| G2 | Main: look for any ON control | None. Setup shows `Outputs (read-only)` and has no Output field |
+| G3 | Open CH1 Detail; tap `CH1 OFF / tap to turn ON`; tap CANCEL | Dialog `TURN CH1 ON?`; CANCEL sends nothing; meter 0 V |
+| G4 | Tap again; wait 10 s | Dialog closes; notice `CH1 ON cancelled - confirmation timed out` |
+| G5 | Tap; TURN ON | `CMD:OUTPUT CH1 ON` sent; notice `ACK OUTPUT CH1 ON - check measured V/I`; button `CH1 ON / tap to turn OFF`; card ON state; meter ≈ 5 V. CH2 unchanged |
+| G6 | CH2 Detail: turn CH2 ON the same way | Both ON at once; Main sub-line `CH1 ON  CH2 ON` |
+| G7 | CH2 Detail: tap `CH2 ON` once | `CMD:OUTPUT CH2 OFF` with no confirm; CH2 ≈ 0 V; CH1 still ON |
+| G8 | Main: tap `STOP ALL` | `ACK STOP ALL`; both ≈ 0 V; sub-line `CH1 OFF  CH2 OFF` |
+| G9 | CH1 ON again, then on Detail tap the small `STOP ALL` | Both OFF |
+| G10 | CH1 ON; unplug the UDI cable for > 2 s | Link STALE; channel states go `?`; channel button `stale - no control`; `STOP ALL` still tappable (`NOT SENT` / no-ACK notice is expected). Reconnect: `GET OUTPUT` restores `CH1 ON`. Finish with STOP ALL |
+| G11 | Console: `UDI_OUTPUT CH1 ON` then `UDI_OUTPUT STOP` | Same ACK/EVT handling as the touch path |
+
+D9 is a heartbeat LED and is not checked here. Record results in the F405
+bench record and in #128.
 
 ## Record
 

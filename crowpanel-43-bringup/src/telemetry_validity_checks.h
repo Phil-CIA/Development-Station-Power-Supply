@@ -75,36 +75,6 @@ constexpr bool onlyInvalid() {
 }
 static_assert(onlyInvalid(), "all-unavailable window has no range");
 
-// Shared OUTPUT state: zero enabled bits prove OFF only with real readings on both rails.
-constexpr uint8_t kEn = 0xC0u;
-static_assert(outputStateOf(false, 0x00, kEn, 0, 0, 0, 0) == OutputState::Unknown, "no status byte");
-static_assert(outputStateOf(true, 0x00, kEn, 0, 0, 0, 0) == OutputState::Off, "real readings, bits clear");
-static_assert(outputStateOf(true, 0x80, kEn, 5000, 10, kVoltageUnavailable, 0) == OutputState::On,
-              "an enabled bit is real evidence of ON");
-static_assert(outputStateOf(true, 0x00, kEn, kVoltageUnavailable, 0, 3300, 0) == OutputState::Unknown,
-              "missing CH1 voltage cannot prove OFF");
-static_assert(outputStateOf(true, 0x00, kEn, 5000, 0, 3300, kCurrentUnavailable) == OutputState::Unknown,
-              "missing CH2 current cannot prove OFF");
-static_assert(outputStateOf(true, 0x00, kEn, kVoltageUnavailable, kCurrentUnavailable, kVoltageUnavailable,
-                            kCurrentUnavailable) == OutputState::Unknown,
-              "both INA reads failed");
-
-// ON needs a proven OFF; OFF is requestable over a live link even when state is unknown.
-static_assert(outputTapAction(true, false, OutputState::Off) == OutputTap::OpenOnConfirm, "ON from OFF");
-static_assert(outputTapAction(true, false, OutputState::Unknown) == OutputTap::RequestOff,
-              "unknown state offers OFF, not ON");
-static_assert(outputTapAction(true, false, OutputState::On) == OutputTap::RequestOff, "OFF from ON");
-static_assert(outputTapAction(false, false, OutputState::Unknown) == OutputTap::None, "no control without live link");
-static_assert(outputTapAction(true, true, OutputState::On) == OutputTap::None, "command already pending");
-
-// The ON dialog opened from OFF becomes invalid when a later frame loses the readings.
-static_assert(outputOnStillAllowed(true, false, outputStateOf(true, 0x00, kEn, 5000, 0, 3300, 0)),
-              "ON still allowed");
-static_assert(!outputOnStillAllowed(true, false, outputStateOf(true, 0x00, kEn, 5000, 0, kVoltageUnavailable, 0)),
-              "ON revoked when a reading disappears");
-static_assert(!outputOnStillAllowed(false, false, OutputState::Off), "ON revoked when link stops being live");
-static_assert(!outputOnStillAllowed(true, false, OutputState::On), "already on");
-
 // Fault row: trips always shown; missing readings never read as NO FAULTS.
 constexpr bool fault(uint8_t t1, uint8_t t2, bool warn, uint8_t unobs, FaultSummary want_kind,
                      const char* want_text) {
