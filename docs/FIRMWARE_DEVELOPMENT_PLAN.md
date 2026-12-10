@@ -158,6 +158,15 @@ supply display showed 210 mA. A follow-up `FAULTDIAG` still reported OK/HIGH
 fault inputs with INT HIGH. This does not support blaming AW9523 INT for the
 loaded reset/dropout; the failure mechanism remains open.
 
+A subsequent live-load test enabled CH1 with no load first and verified
+5.048 V by INA with `p0=0x02`. The operator then connected the 10 ohm load
+while CH1 was ON and reported that the controller did not stay running and
+that the +3.3V_Boot rail appeared to be pulled down. No successful live-load
+voltage or current readings were captured before the controller became
+unavailable. This operator observation shifts the likely failure class toward
+a +3.3V_Boot collapse/MCU reset, but no rail-voltage trace or direct meter
+reading was captured to prove the cause.
+
 Reproducible isolated LED, USB, I2C, and UDI test projects are under
 `stm32-bluepill-bringup/revd_*_test_project/`; the UDI diagnostic was the last
 image flashed. The earlier I2C image sends AHT20 measurement commands and may
