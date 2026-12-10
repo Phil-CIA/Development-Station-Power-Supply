@@ -15,13 +15,6 @@
 #include "board_pins_f103c8.h"
 #endif
 
-// Rev-D F405 starts with outputs OFF regardless of saved config; F103 restores the saved state.
-#if defined(FIRMWARE_BOARD_F405RG)
-static constexpr bool BOOT_FORCES_OUTPUT_OFF = true;
-#else
-static constexpr bool BOOT_FORCES_OUTPUT_OFF = false;
-#endif
-
 // F103 keeps one core-owned USART1 console; F405 retains its separate debug UART.
 #if defined(FIRMWARE_BOARD_F405RG)
 HardwareSerial SerialDbg(PIN_DEBUG_RX, PIN_DEBUG_TX);
@@ -53,6 +46,12 @@ static const uint8_t AW95XX_ADDR_ACTIVE = 0x58;
 static const uint8_t AW95XX_REG_OUTPUT_P0 = 0x02;
 static const uint8_t AW95XX_REG_OUTPUT_P1 = 0x03;
 static const uint8_t AW95XX_REG_INPUT_P0 = 0x00;
+static const uint8_t AW95XX_REG_INPUT_P1 = 0x01;
+// Interrupt enable registers: 0 = enabled (AW9523B datasheet p. 18).
+static const uint8_t AW95XX_REG_INT_EN_P0 = 0x06;
+static const uint8_t AW95XX_REG_INT_EN_P1 = 0x07;
+static const uint8_t AW95XX_INT_EN_P0_POLICY = 0x3F;  // Only P0.6/P0.7 fault inputs enabled.
+static const uint8_t AW95XX_INT_EN_P1_POLICY = 0xFF;  // No P1 interrupts.
 static const uint8_t AW95XX_REG_CONFIG_P0 = 0x04;
 static const uint8_t AW95XX_REG_CONFIG_P1 = 0x05;
 static const uint8_t AW95XX_REG_GCR = 0x11;      // Global control register
@@ -146,7 +145,10 @@ static uint8_t frame_seq = 0;
 static bool flash_test_passed = false;
 static uint32_t flash_test_runs = 0;
 static uint16_t g_sr_state = 0x0000;
-static bool g_output_enabled = false;
+// CH1/CH2 output state (#128). Outputs boot OFF; Unknown until confirmed.
+static control_policy::ChannelState g_channel_state[2] = {control_policy::ChannelState::Unknown,
+                                                           control_policy::ChannelState::Unknown};
+static bool g_d9_on = false;
 static uint16_t g_current_limit_ch1_mA = 2500;
 static uint16_t g_current_limit_ch2_mA = 1500;
 static char g_udi_line_buf[UDI_MAX_LINE + 1] = {};
@@ -261,7 +263,11 @@ void pollUdiCommands();
 bool setRangePairEnabled(uint8_t bit, const char* label, bool enabled);
 bool setQ3OnlyEnabled(bool enabled);
 bool setQ9OnlyEnabled(bool enabled);
-bool applyOutputCommand(bool enabled);
+bool setD9PathEnabled(bool enabled);
+bool setChannelOutput(uint8_t ch, bool on);
+bool stopAllOutputs();
+bool handleOutputCommand(const String& cmd, bool reply_udi);
+void markChannelsUnknownForP0Mask(uint8_t mask);
 void setAwP0GatePathEnabled(uint8_t mask, uint8_t pin, const char* label, bool enabled);
 void setQ1PathEnabled(bool enabled);
 void setQ2PathEnabled(bool enabled);
@@ -279,17 +285,54 @@ void aw95xxPrintModeRegs();
 bool aw95xxEnsureDriver();
 void logAwP0MaskElectricalState(const char* tag, uint8_t mask, bool expected_high);
 void aw95xxBootInit();
+bool aw95xxApplyInterruptConfig();
+void aw95xxCheckInterruptConfig();
 const char* awBootStateString();
-bool is3v3PathEnabled();
-bool is3v3PathStateKnown();
 bool hasShiftRegisterLatchPin();
 bool isFaultCriticalActive();
 void onAw9523Interrupt();
 bool serviceAw9523FaultPath(bool force = false);
 bool sampleFaultSumFromAw9523();
 
+#if defined(FIRMWARE_BOARD_F405RG)
+// USB CDC re-enumerates after reset, so the host misses setup() output. Keep a
+// verbatim copy for BOOTLOG to replay; capture stops when setup() returns.
+static char g_boot_log[4096] = {};
+static size_t g_boot_log_len = 0;
+static bool g_boot_log_capturing = true;
+static bool g_boot_log_truncated = false;
+
+void bootLogAppend(const char* msg) {
+  if (!g_boot_log_capturing) return;
+  const size_t n = strlen(msg);
+  if (g_boot_log_len + n + 1 >= sizeof(g_boot_log)) {
+    g_boot_log_truncated = true;
+    return;
+  }
+  memcpy(g_boot_log + g_boot_log_len, msg, n);
+  g_boot_log_len += n;
+  g_boot_log[g_boot_log_len++] = '\n';
+}
+
+void replayBootLog() {
+  void logConsole(const char* msg);
+  logConsole("bootlog: begin (verbatim setup() output captured at boot)");
+  size_t start = 0;
+  for (size_t i = 0; i < g_boot_log_len; ++i) {
+    if (g_boot_log[i] == '\n') {
+      Serial.print("bootlog| ");
+      Serial.write(reinterpret_cast<const uint8_t*>(g_boot_log + start), i - start);
+      Serial.println();
+      start = i + 1;
+    }
+  }
+  logConsole(g_boot_log_truncated ? "bootlog: end (TRUNCATED)" : "bootlog: end");
+}
+#endif
+
 void logConsole(const char* msg) {
 #if defined(FIRMWARE_BOARD_F405RG)
+  bootLogAppend(msg);
   Serial.println(msg);
 #endif
   SerialConsole.println(msg);
@@ -463,10 +506,14 @@ uint32_t crc32(const uint8_t* data, size_t len) {
 
 void printCommandHelp() {
   logConsole("cmd core: HELP DIAG D9ON D9OFF CALSHOW CFGSHOW CALSET CFGSAVE CFGLOAD CFGRESET CFGERASE");
+#if defined(FIRMWARE_BOARD_F405RG)
+  logConsole("cmd usb: BOOTLOG (replay setup() output missed during USB enumeration)");
+#endif
 #if STM32_ENABLE_BRINGUP_BENCH_COMMANDS
   logConsole("cmd bench: FTEST AHTNOW AHTRESET SRTEST D9FLASH HBON HBOFF Q1/2/3/4/5/9ON/OFF Q39ON/OFF Q612ON/OFF QSTATE QSEQ INAPROBE INANOW INARAILS INADIAG AWPROBE AWMODE AWHB AWP10ON AWP10OFF Q9DIAG FAULTDIAG INTDIAG");
 #endif
-  logConsole("udi: CMD:OUTPUT ON|OFF ; CMD:GET OUTPUT|STATE|CFGREC|ILIM CH1|CH2 ; CMD:ILIM CH1|CH2 <mA>");
+  logConsole("udi: CMD:OUTPUT CH1|CH2 ON|OFF ; CMD:STOP ALL ; CMD:GET OUTPUT|STATE|CFGREC|ILIM CH1|CH2 ; CMD:ILIM CH1|CH2 <mA>");
+  logConsole("console: CMD:OUTPUT/STOP ALL/GET OUTPUT also accepted here");
 }
 
 bool isBenchOnlyCommandName(const String& cmd) {
@@ -536,11 +583,16 @@ float inaShuntMillivolts(uint16_t raw) {
   return static_cast<float>(signed_value) * 0.04f;
 }
 
+// Design shunts (Rev-C regulator netlist, operator-confirmed installed values):
+// channel 1 = HIGH range R7/R37 20 mOhm, channel 2 = LOW range R19/R45 200 mOhm.
+// The 0x41 channel-3 incoming monitor keeps its earlier empirical 18 mOhm (R64 is
+// 10 mOhm by design). Board copper between shunt and INA sense pins adds a few
+// mOhm; correct that with per-rail CALSET current gain, not here.
 float inaShuntOhmsFor(uint8_t address, int channel_index) {
   if (address == INA3221_ADDR_3V3 && channel_index == 2) {
     return 0.018f;
   }
-  return 0.200f;
+  return channel_index == 0 ? 0.020f : 0.200f;
 }
 
 bool initIna3221(uint8_t address) {
@@ -1050,28 +1102,7 @@ void handleUdiCommandLine(const String& line_in) {
     return;
   }
 
-  if (cmd == "OUTPUT ON") {
-    if (!applyOutputCommand(true)) {
-      sendUdiErr("OUTPUT ON backend fail");
-      return;
-    }
-    sendUdiAck("OUTPUT ON");
-    sendUdiEvt("OUTPUT ON");
-    return;
-  }
-
-  if (cmd == "OUTPUT OFF") {
-    if (!applyOutputCommand(false)) {
-      sendUdiErr("OUTPUT OFF backend fail");
-      return;
-    }
-    sendUdiAck("OUTPUT OFF");
-    sendUdiEvt("OUTPUT OFF");
-    return;
-  }
-
-  if (cmd == "GET OUTPUT") {
-    sendUdiAck(g_output_enabled ? "OUTPUT ON" : "OUTPUT OFF");
+  if (handleOutputCommand(cmd, true)) {
     return;
   }
 
@@ -1083,10 +1114,10 @@ void handleUdiCommandLine(const String& line_in) {
     }
     snprintf(ack_msg,
              sizeof(ack_msg),
-             "STATE O=%s D9=%s CH2=%s F=%s",
-             g_output_enabled ? "ON" : "OFF",
-             (g_config.d9_path_enabled != 0) ? "ON" : "OFF",
-             is3v3PathStateKnown() ? (is3v3PathEnabled() ? "ON" : "OFF") : "NA",
+             "STATE CH1=%s CH2=%s D9=%s F=%s",
+             control_policy::channelStateName(g_channel_state[0]),
+             control_policy::channelStateName(g_channel_state[1]),
+             g_d9_on ? "ON" : "OFF",
              fault_state);
     sendUdiAck(ack_msg);
     return;
@@ -1194,6 +1225,23 @@ void handleCommand(const String& cmd_in) {
     return;
   }
 
+#if defined(FIRMWARE_BOARD_F405RG)
+  if (cmd == "BOOTLOG") {
+    replayBootLog();
+    return;
+  }
+#endif
+
+  // Output commands use the same contract as the CrowPanel link (replies go to the console).
+  if (cmd.startsWith("CMD:")) {
+    String out_cmd = cmd.substring(4);
+    out_cmd.trim();
+    if (!handleOutputCommand(out_cmd, false)) {
+      logConsole("output: unknown CMD (console accepts OUTPUT CH1|CH2 ON|OFF, STOP ALL, GET OUTPUT)");
+    }
+    return;
+  }
+
 #if STM32_ENABLE_BRINGUP_BENCH_COMMANDS
   if (cmd == "FTEST") {
     flash_test_runs++;
@@ -1261,16 +1309,13 @@ void handleCommand(const String& cmd_in) {
   }
 #endif
 
-  if (cmd == "D9ON") {
-    if (!applyOutputCommand(true)) {
-      logConsole("d9on: FAIL output backend unavailable; state unchanged");
-    }
-    return;
-  }
-
-  if (cmd == "D9OFF") {
-    if (!applyOutputCommand(false)) {
-      logConsole("d9off: FAIL output backend write; software state set OFF");
+  if (cmd == "D9ON" || cmd == "D9OFF") {
+    // D9 is a main-board heartbeat/comms indicator only, not an output-state indicator.
+    const bool on = (cmd == "D9ON");
+    if (setD9PathEnabled(on)) {
+      g_d9_on = on;
+    } else {
+      logConsole("d9: FAIL indicator write");
     }
     return;
   }
@@ -1433,6 +1478,19 @@ void handleCommand(const String& cmd_in) {
     } else {
       logConsole("ina 3V3 0x41: read failed");
     }
+    // Same calibrated HIGH-channel values the telemetry frame publishes.
+    const Ina3221Reading* rails[2] = {ok_5v ? &ina_5v : nullptr, ok_3v3 ? &ina_3v3 : nullptr};
+    const uint8_t addrs[2] = {INA3221_ADDR_5V, INA3221_ADDR_3V3};
+    const char* names[2] = {"5V", "3V3"};
+    for (int r = 0; r < 2; ++r) {
+      if (rails[r] == nullptr) continue;
+      const RailCalibrationConfig& cal = calibrationForRail(addrs[r]);
+      char v[16], i[16], msg[80];
+      formatVoltageValue(applyVoltageCalibration(rails[r]->channel[0].bus_V, cal), v, sizeof(v));
+      formatCurrentValue(applyCurrentCalibration(rails[r]->channel[0].current_mA, cal), i, sizeof(i));
+      snprintf(msg, sizeof(msg), "ina cal %s: %sV %smA (telemetry)", names[r], v, i);
+      logConsole(msg);
+    }
     return;
   }
 
@@ -1505,15 +1563,12 @@ void handleCommand(const String& cmd_in) {
   }
 
   if (cmd == "CFGLOAD") {
-    if (loadPersistentConfig(true)) {
-      setD9PathEnabled(g_config.d9_path_enabled != 0);
-    }
+    (void)loadPersistentConfig(true);
     return;
   }
 
   if (cmd == "CFGRESET") {
     resetPersistentConfigDefaults();
-    setD9PathEnabled(g_config.d9_path_enabled != 0);
     savePersistentConfig(true);
     return;
   }
@@ -1521,7 +1576,6 @@ void handleCommand(const String& cmd_in) {
   if (cmd == "CFGERASE") {
     if (erasePersistentConfig(true)) {
       resetPersistentConfigDefaults();
-      setD9PathEnabled(g_config.d9_path_enabled != 0);
     }
     return;
   }
@@ -1767,57 +1821,134 @@ bool flashD9Led(uint8_t blinks, uint16_t on_ms, uint16_t off_ms) {
 }
 
 bool setD9PathEnabled(bool enabled) {
-  if (i2cPing(AW95XX_ADDR_ACTIVE)) {
-    uint8_t saved_cfg = 0;
-    uint8_t saved_out = 0;
-    (void)saved_out;
-    if (!aw95xxSetP10OutputMode(saved_cfg, saved_out)) {
-      logConsole("aw95xx: failed to set P1.0 output mode");
-      return false;
-    }
-    if (aw95xxWriteP10(enabled)) {
-      logConsole(enabled ? "d9: aw95xx P1.0 forced ON" : "d9: aw95xx P1.0 forced OFF");
-      return true;
-    }
-    logConsole(enabled ? "d9: aw95xx P1.0 ON write failed" : "d9: aw95xx P1.0 OFF write failed");
+  // D9 is the AW9523 P1.0 indicator only. The old shift-register fallback drove
+  // the F103 CH2 PMOS gates and is intentionally gone.
+  if (!i2cPing(AW95XX_ADDR_ACTIVE)) {
+    logConsole("d9: aw95xx unavailable");
     return false;
   }
-
-  if (!hasShiftRegisterLatchPin()) {
-    logConsole("d9: FAIL aw95xx unavailable and no SR fallback");
+  uint8_t saved_cfg = 0;
+  uint8_t saved_out = 0;
+  if (!aw95xxSetP10OutputMode(saved_cfg, saved_out)) {
+    logConsole("aw95xx: failed to set P1.0 output mode");
     return false;
   }
-  logConsole("d9: aw95xx unavailable, using SR fallback backend");
-  const uint16_t mask = static_cast<uint16_t>((1u << SR_BIT_3V3_HI) | (1u << SR_BIT_3V3_LO));
-  // PMOS high-side behavior on this path: gate-low enables, gate-high disables.
-  const uint16_t on_state = static_cast<uint16_t>(g_sr_state & ~mask);
-  const uint16_t off_state = static_cast<uint16_t>(g_sr_state | mask);
-
-  bool ok = false;
-  if (enabled) {
-    // Force a visible transition on the gate even if the path was already on.
-    ok = srShiftOut16(off_state);
-    delay(20);
-    ok = srShiftOut16(on_state) && ok;
-  } else {
-    ok = srShiftOut16(off_state);
+  if (aw95xxWriteP10(enabled)) {
+    logConsole(enabled ? "d9: aw95xx P1.0 forced ON" : "d9: aw95xx P1.0 forced OFF");
+    return true;
   }
+  logConsole(enabled ? "d9: aw95xx P1.0 ON write failed" : "d9: aw95xx P1.0 OFF write failed");
+  return false;
+}
 
-  logConsole(enabled ? "d9: path forced ON" : "d9: path forced OFF");
+// CH1/CH2 range-path bits on the regulator AW9523 P0 (#128). ON drives the high
+// path (bench-proven terminal output on Rev-B/C, 2026-10-07) and holds the low
+// path off; OFF clears both. P0.0/P0.5 (Q3/Q9 buck ON/OFF) are not touched.
+static const uint8_t CH_HIGH_MASK[2] = {AW95XX_P01_MASK, AW95XX_P03_MASK};
+static const uint8_t CH_LOW_MASK[2] = {AW95XX_P02_MASK, AW95XX_P04_MASK};
+
+bool setChannelOutput(uint8_t ch, bool on) {
+  const uint8_t hi = CH_HIGH_MASK[ch];
+  const uint8_t lo = CH_LOW_MASK[ch];
+  uint8_t p0_out = 0;
+  bool ok = i2cPing(AW95XX_ADDR_ACTIVE) && aw95xxSetP0MaskOutputMode(static_cast<uint8_t>(hi | lo));
+  if (ok) {
+    if (on) {
+      ok = aw95xxWriteP0Mask(lo, false, p0_out) && aw95xxWriteP0Mask(hi, true, p0_out);
+    } else {
+      ok = aw95xxWriteP0Mask(static_cast<uint8_t>(hi | lo), false, p0_out);
+    }
+  }
+  ok = ok && control_policy::channelBitsMatch(p0_out, hi, lo, on);
+  g_channel_state[ch] = control_policy::channelStateAfterWrite(on, ok);
   return ok;
 }
 
-// Shared by CMD:OUTPUT and console D9ON/D9OFF. Software state and saved config
-// change only when the backend write succeeds, except that a failed OFF still
-// records OFF so the firmware never reports or restores ON after an OFF request.
-bool applyOutputCommand(bool enabled) {
-  const bool backend_ok = setD9PathEnabled(enabled);
-  const bool applied = control_policy::applyOutputRequest(enabled, backend_ok, g_output_enabled);
-  if (applied || !enabled) {
-    g_config.d9_path_enabled = enabled ? 1 : 0;
-    savePersistentConfig(false);
+bool stopAllOutputs() {
+  const bool ok1 = setChannelOutput(0, false);
+  const bool ok2 = setChannelOutput(1, false);
+  return ok1 && ok2;
+}
+
+void markChannelsUnknownForP0Mask(uint8_t mask) {
+  for (uint8_t ch = 0; ch < 2; ++ch) {
+    if (mask & static_cast<uint8_t>(CH_HIGH_MASK[ch] | CH_LOW_MASK[ch])) {
+      g_channel_state[ch] = control_policy::ChannelState::Unknown;
+    }
   }
-  return applied;
+}
+
+// Shared by the CrowPanel link (reply_udi) and the USB/debug console. Returns
+// false when cmd is not an output command. An ACK reports the commanded state,
+// not a measured rail.
+bool handleOutputCommand(const String& cmd, bool reply_udi) {
+  using namespace control_policy;
+  auto reply = [reply_udi](const char* kind, const char* payload) {
+    if (reply_udi) {
+      SerialU3.print(kind);
+      SerialU3.println(payload);
+    }
+    char msg[96];
+    snprintf(msg, sizeof(msg), "output: %s%s", kind, payload);
+    logConsole(msg);
+  };
+
+  const OutputCommand oc = parseOutputCommand(cmd.c_str());
+  char buf[64];
+  switch (oc.kind) {
+    case OutputCommandKind::None:
+      return false;
+
+    case OutputCommandKind::RejectedLegacyOn:
+      reply("ERR:", "OUTPUT ON unsupported; use OUTPUT CH1|CH2 ON");
+      return true;
+
+    case OutputCommandKind::Get:
+      snprintf(buf, sizeof(buf), "OUTPUT CH1=%s CH2=%s",
+               channelStateName(g_channel_state[0]), channelStateName(g_channel_state[1]));
+      reply("ACK:", buf);
+      return true;
+
+    case OutputCommandKind::StopAll: {
+      const bool ok = stopAllOutputs();
+      if (!ok) {
+        snprintf(buf, sizeof(buf), "STOP ALL write fail CH1=%s CH2=%s",
+                 channelStateName(g_channel_state[0]), channelStateName(g_channel_state[1]));
+        reply("ERR:", buf);
+        return true;
+      }
+      // The current CrowPanel matches pending OUTPUT commands on an "OUTPUT" ACK.
+      reply("ACK:", cmd == "OUTPUT OFF" ? "OUTPUT OFF" : "STOP ALL");
+      // Legacy aggregate event understood by current CrowPanel firmware.
+      reply("EVT:", "OUTPUT OFF");
+      return true;
+    }
+
+    case OutputCommandKind::SetChannel: {
+      const unsigned ch_num = static_cast<unsigned>(oc.channel) + 1u;
+      if (oc.on) {
+        const bool fault_ok = serviceAw9523FaultPath(true);
+        if (!channelOnAllowed(fault_ok, g_fault_sum_active)) {
+          snprintf(buf, sizeof(buf), "OUTPUT CH%u ON refused fault=%s",
+                   ch_num, fault_ok ? "TRIP" : "UNREADABLE");
+          reply("ERR:", buf);
+          return true;
+        }
+      }
+      const bool ok = setChannelOutput(oc.channel, oc.on);
+      snprintf(buf, sizeof(buf), "OUTPUT CH%u %s", ch_num, oc.on ? "ON" : "OFF");
+      if (!ok) {
+        char err[80];
+        snprintf(err, sizeof(err), "%s write fail state=UNKNOWN", buf);
+        reply("ERR:", err);
+        return true;
+      }
+      reply("ACK:", buf);
+      reply("EVT:", buf);
+      return true;
+    }
+  }
+  return false;
 }
 
 bool setRangePairEnabled(uint8_t bit, const char* label, bool enabled) {
@@ -1836,6 +1967,9 @@ bool setRangePairEnabled(uint8_t bit, const char* label, bool enabled) {
     p0_desc = "P0.1";
   }
 
+  if (p0_mask != 0) {
+    markChannelsUnknownForP0Mask(p0_mask);
+  }
   if (p0_mask != 0 && i2cPing(AW95XX_ADDR_ACTIVE)) {
     if (!aw95xxSetP0MaskOutputMode(p0_mask)) {
       logConsole("aw95xx: failed to set P0 pin output mode for range control");
@@ -1942,6 +2076,8 @@ bool setQ9OnlyEnabled(bool enabled) {
 }
 
 void setAwP0GatePathEnabled(uint8_t mask, uint8_t pin, const char* label, bool enabled) {
+  // Raw bench gate writes bypass the channel contract.
+  markChannelsUnknownForP0Mask(mask);
   if (!i2cPing(AW95XX_ADDR_ACTIVE)) {
     logConsole("range: aw95xx unavailable for direct gate-path control");
     return;
@@ -2071,7 +2207,62 @@ void aw95xxBootInit() {
 
   // Keep P1.0 low by default as well.
   (void)aw95xxWriteP10(false);
+
+  // Interrupts only on the P0.6/P0.7 fault inputs, none on P1, then read both
+  // input ports to clear anything latched since AW power-up/reset.
+  const bool int_cfg_ok = aw95xxApplyInterruptConfig();
+  char int_msg[96];
+  snprintf(int_msg,
+           sizeof(int_msg),
+           "aw95xx boot: int_en p0=0x%02X p1=0xFF %s INT=%s",
+           static_cast<unsigned>(AW95XX_INT_EN_P0_POLICY),
+           int_cfg_ok ? "OK" : "FAIL",
+           digitalRead(PIN_AW9523_INT) == HIGH ? "HIGH" : "LOW");
+  logConsole(int_msg);
   aw95xxPrintModeRegs();
+}
+
+// Writes the interrupt-enable policy and acknowledges any latched interrupt by
+// reading both input ports.
+bool aw95xxApplyInterruptConfig() {
+  uint8_t p0_in = 0;
+  uint8_t p1_in = 0;
+  return i2cWriteReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INT_EN_P0, AW95XX_INT_EN_P0_POLICY) &&
+         i2cWriteReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INT_EN_P1, AW95XX_INT_EN_P1_POLICY) &&
+         i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INPUT_P0, p0_in) &&
+         i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INPUT_P1, p1_in);
+}
+
+// An AW reset (e.g. a +3.3V Boot brown-out) restores the all-enabled interrupt
+// defaults and default port config, silently dropping any channel that was ON.
+// Detect it by reading the enable registers back; then redo AW init and force
+// both channels to a confirmed OFF so the reported state stays truthful.
+void aw95xxCheckInterruptConfig() {
+  uint8_t en_p0 = 0;
+  uint8_t en_p1 = 0;
+  if (!i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INT_EN_P0, en_p0) ||
+      !i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INT_EN_P1, en_p1)) {
+    return;
+  }
+  if (en_p0 == AW95XX_INT_EN_P0_POLICY && en_p1 == AW95XX_INT_EN_P1_POLICY) {
+    return;
+  }
+  char msg[112];
+  snprintf(msg,
+           sizeof(msg),
+           "aw95xx: reset detected (int_en p0=0x%02X p1=0x%02X); re-init, outputs OFF",
+           static_cast<unsigned>(en_p0),
+           static_cast<unsigned>(en_p1));
+  logConsole(msg);
+  g_channel_state[0] = control_policy::ChannelState::Unknown;
+  g_channel_state[1] = control_policy::ChannelState::Unknown;
+  g_d9_on = false;
+  aw95xxBootInit();
+  if (stopAllOutputs()) {
+    sendUdiEvt("OUTPUT OFF");
+  } else {
+    logConsole("aw95xx: post-reset OFF not confirmed; state UNKNOWN");
+  }
 }
 
 const char* awBootStateString() {
@@ -2562,7 +2753,7 @@ void printPersistentConfig() {
   char msg[128];
   char vg[20], vo[20], ig[20], io[20];
 
-  snprintf(msg, sizeof(msg), "cfg d9=%s", g_config.d9_path_enabled ? "ON" : "OFF");
+  snprintf(msg, sizeof(msg), "cfg d9=%s (legacy field, unused)", g_config.d9_path_enabled ? "ON" : "OFF");
   logConsole(msg);
 
   formatFixedValue(g_config.rail_5v.voltage_gain, 100000, 5, vg, sizeof(vg));
@@ -2704,6 +2895,12 @@ bool sampleFaultSumFromAw9523() {
   if (!i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INPUT_P0, p0_in)) {
     return false;
   }
+  // P1 interrupts are only acknowledged by reading P1; do it so a latched P1
+  // interrupt cannot hold INT low, and restore the enable policy if an AW
+  // reset re-enabled every interrupt.
+  uint8_t p1_in = 0;
+  (void)i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INPUT_P1, p1_in);
+  aw95xxCheckInterruptConfig();
 
   g_fault_input_snapshot = static_cast<uint8_t>(p0_in & AW95XX_FAULT_SUM_INPUT_MASK);
   g_fault_sum_active = control_policy::activeLowFaultSumActive(
@@ -2737,16 +2934,6 @@ bool isFaultCriticalActive() {
     return digitalRead(static_cast<uint8_t>(PIN_FAULT_CRITICAL_SUM)) == LOW;
   }
   return g_fault_sum_valid && g_fault_sum_active;
-}
-
-bool is3v3PathEnabled() {
-  const uint16_t mask = static_cast<uint16_t>((1u << SR_BIT_3V3_HI) | (1u << SR_BIT_3V3_LO));
-  return (g_sr_state & mask) == 0u;
-}
-
-// The SR cache only tracks CH2 on boards with a shift register (F103).
-bool is3v3PathStateKnown() {
-  return hasShiftRegisterLatchPin();
 }
 
 void setup() {
@@ -2821,16 +3008,19 @@ void setup() {
   flash_test_passed = runFlashBringupTest();
   flash_test_runs = 1;
   initPersistentConfigAtBoot();
-  {
-    const bool saved_on = (g_config.d9_path_enabled != 0);
-    const bool boot_on = control_policy::bootOutputEnabled(saved_on, BOOT_FORCES_OUTPUT_OFF);
-    if (!setD9PathEnabled(boot_on)) {
-      logConsole(boot_on ? "output: boot restore ON failed" : "output: boot OFF write failed");
+  // Outputs always boot OFF; aw95xxBootInit() already drove every P0 control bit
+  // and the D9 indicator low. Re-assert and confirm by readback.
+  if (hasShiftRegisterLatchPin()) {
+    // F103 SR boards: CH2 PMOS gates are active-low, so drive them high (off).
+    const uint16_t sr_3v3_mask = static_cast<uint16_t>((1u << SR_BIT_3V3_HI) | (1u << SR_BIT_3V3_LO));
+    if (!srShiftOut16(static_cast<uint16_t>(g_sr_state | sr_3v3_mask))) {
+      logConsole("output: boot SR 3V3 gates OFF write failed");
     }
-    g_output_enabled = boot_on;
-    if (BOOT_FORCES_OUTPUT_OFF && saved_on) {
-      logConsole("output: boot default OFF (saved d9=ON not restored)");
-    }
+  }
+  if (stopAllOutputs()) {
+    logConsole("output: boot CH1=OFF CH2=OFF");
+  } else {
+    logConsole("output: boot OFF not confirmed; state UNKNOWN");
   }
   printPersistentConfig();
 
@@ -2849,11 +3039,20 @@ void setup() {
     logConsole("ina: incoming rail sample HOLD");
   }
   logHealthSummary();
+#if defined(FIRMWARE_BOARD_F405RG)
+  g_boot_log_capturing = false;
+#endif
 }
 
 void loop() {
   pollCommands();
   serviceAw9523FaultPath();
+
+  static uint32_t lastAwIntCheckMs = 0;
+  if (millis() - lastAwIntCheckMs >= 1000) {
+    lastAwIntCheckMs = millis();
+    aw95xxCheckInterruptConfig();
+  }
 
   static uint32_t lastMs = 0;
   static uint32_t lastSummaryMs = 0;
@@ -2927,9 +3126,9 @@ void loop() {
     const bool aht_fresh =
         ahtHealth(g_aht20.valid, g_aht20_sample_ms, now) == AhtHealth::Fresh;
     const uint8_t temp_C = encodeTempC(aht_fresh, g_aht20.temp_C);
-    const bool ch1_enabled = g_output_enabled && atOrAboveMv(v5_mV, CH1_ENABLED_MIN_MV);
-    const bool ch2_enabled = g_output_enabled &&
-                             (!is3v3PathStateKnown() || is3v3PathEnabled()) &&
+    const bool ch1_enabled = g_channel_state[0] == control_policy::ChannelState::On &&
+                             atOrAboveMv(v5_mV, CH1_ENABLED_MIN_MV);
+    const bool ch2_enabled = g_channel_state[1] == control_policy::ChannelState::On &&
                              atOrAboveMv(v3v3_mV, CH2_ENABLED_MIN_MV);
     const bool ch1_cv = cvMode(i5_mA, g_current_limit_ch1_mA);
     const bool ch2_cv = cvMode(i3v3_mA, g_current_limit_ch2_mA);

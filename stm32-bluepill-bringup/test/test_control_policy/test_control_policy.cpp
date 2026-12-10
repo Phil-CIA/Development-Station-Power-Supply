@@ -3,9 +3,15 @@
 #include "control_policy.h"
 #include "fault_diagnostic.h"
 
-using control_policy::applyOutputRequest;
 using control_policy::activeLowFaultSumActive;
-using control_policy::bootOutputEnabled;
+using control_policy::channelBitsMatch;
+using control_policy::channelOnAllowed;
+using control_policy::channelStateAfterWrite;
+using control_policy::channelStateName;
+using control_policy::ChannelState;
+using control_policy::OutputCommand;
+using control_policy::OutputCommandKind;
+using control_policy::parseOutputCommand;
 using control_policy::srCommitState;
 
 void setUp() {}
@@ -77,18 +83,6 @@ void test_interrupt_diagnostic_reports_independent_read_failure() {
   TEST_ASSERT_EQUAL_STRING("intdiag INT=LOW int_p0=FF int_p1=ERR (0=enabled)", buf);
 }
 
-// F405 boot policy: saved ON is not restored.
-void test_boot_forces_off_ignores_saved_on() {
-  TEST_ASSERT_FALSE(bootOutputEnabled(true, true));
-  TEST_ASSERT_FALSE(bootOutputEnabled(false, true));
-}
-
-// F103 boot policy: saved state restored unchanged.
-void test_boot_without_force_restores_saved_state() {
-  TEST_ASSERT_TRUE(bootOutputEnabled(true, false));
-  TEST_ASSERT_FALSE(bootOutputEnabled(false, false));
-}
-
 void test_sr_commit_without_latch_fails_and_keeps_cache() {
   uint16_t cache = 0x1234;
   TEST_ASSERT_FALSE(srCommitState(-1, 0xFFFF, cache));
@@ -101,30 +95,55 @@ void test_sr_commit_with_latch_updates_cache() {
   TEST_ASSERT_EQUAL_HEX16(0xA5A5, cache);
 }
 
-void test_output_on_backend_failure_reports_failure_and_keeps_off() {
-  bool output = false;
-  TEST_ASSERT_FALSE(applyOutputRequest(true, false, output));
-  TEST_ASSERT_FALSE(output);
+void test_parse_per_channel_output_commands() {
+  OutputCommand c = parseOutputCommand("OUTPUT CH1 ON");
+  TEST_ASSERT_EQUAL(OutputCommandKind::SetChannel, c.kind);
+  TEST_ASSERT_EQUAL_UINT8(0, c.channel);
+  TEST_ASSERT_TRUE(c.on);
+  c = parseOutputCommand("OUTPUT CH2 OFF");
+  TEST_ASSERT_EQUAL(OutputCommandKind::SetChannel, c.kind);
+  TEST_ASSERT_EQUAL_UINT8(1, c.channel);
+  TEST_ASSERT_FALSE(c.on);
 }
 
-void test_output_on_backend_failure_keeps_existing_on() {
-  bool output = true;
-  TEST_ASSERT_FALSE(applyOutputRequest(true, false, output));
-  TEST_ASSERT_TRUE(output);
+void test_parse_stop_all_get_and_legacy_commands() {
+  TEST_ASSERT_EQUAL(OutputCommandKind::StopAll, parseOutputCommand("STOP ALL").kind);
+  TEST_ASSERT_EQUAL(OutputCommandKind::StopAll, parseOutputCommand("OUTPUT OFF").kind);
+  TEST_ASSERT_EQUAL(OutputCommandKind::RejectedLegacyOn, parseOutputCommand("OUTPUT ON").kind);
+  TEST_ASSERT_EQUAL(OutputCommandKind::Get, parseOutputCommand("GET OUTPUT").kind);
 }
 
-void test_output_off_backend_failure_reports_failure_but_clears_state() {
-  bool output = true;
-  TEST_ASSERT_FALSE(applyOutputRequest(false, false, output));
-  TEST_ASSERT_FALSE(output);
+void test_parse_rejects_malformed_output_commands() {
+  const char* bad[] = {"OUTPUT CH3 ON", "OUTPUT CH1", "OUTPUT CH1 ON EXTRA", "OUTPUT CH1ON",
+                       "OUTPUT CH0 OFF", "STOP", "GET STATE", ""};
+  for (const char* cmd : bad) {
+    TEST_ASSERT_EQUAL_MESSAGE(OutputCommandKind::None, parseOutputCommand(cmd).kind, cmd);
+  }
 }
 
-void test_output_backend_success_applies_request() {
-  bool output = false;
-  TEST_ASSERT_TRUE(applyOutputRequest(true, true, output));
-  TEST_ASSERT_TRUE(output);
-  TEST_ASSERT_TRUE(applyOutputRequest(false, true, output));
-  TEST_ASSERT_FALSE(output);
+void test_failed_channel_write_is_unknown_never_off() {
+  TEST_ASSERT_EQUAL(ChannelState::Unknown, channelStateAfterWrite(false, false));
+  TEST_ASSERT_EQUAL(ChannelState::Unknown, channelStateAfterWrite(true, false));
+  TEST_ASSERT_EQUAL(ChannelState::Off, channelStateAfterWrite(false, true));
+  TEST_ASSERT_EQUAL(ChannelState::On, channelStateAfterWrite(true, true));
+  TEST_ASSERT_EQUAL_STRING("UNKNOWN", channelStateName(ChannelState::Unknown));
+}
+
+void test_channel_readback_requires_high_only_for_on_and_both_clear_for_off() {
+  // CH1: high P0.1 (0x02), low P0.2 (0x04); other bits ignored.
+  TEST_ASSERT_TRUE(channelBitsMatch(0x02, 0x02, 0x04, true));
+  TEST_ASSERT_TRUE(channelBitsMatch(0xFB, 0x02, 0x04, true));
+  TEST_ASSERT_FALSE(channelBitsMatch(0x06, 0x02, 0x04, true));  // Low path also on.
+  TEST_ASSERT_FALSE(channelBitsMatch(0x00, 0x02, 0x04, true));
+  TEST_ASSERT_TRUE(channelBitsMatch(0xF9, 0x02, 0x04, false));
+  TEST_ASSERT_FALSE(channelBitsMatch(0x04, 0x02, 0x04, false));
+  TEST_ASSERT_FALSE(channelBitsMatch(0x02, 0x02, 0x04, false));
+}
+
+void test_channel_on_needs_readable_clear_fault_sample() {
+  TEST_ASSERT_TRUE(channelOnAllowed(true, false));
+  TEST_ASSERT_FALSE(channelOnAllowed(true, true));
+  TEST_ASSERT_FALSE(channelOnAllowed(false, false));
 }
 
 int main() {
@@ -135,13 +154,13 @@ int main() {
   RUN_TEST(test_fault_diagnostic_does_not_report_stale_input_after_failure);
   RUN_TEST(test_interrupt_diagnostic_reads_only_enable_registers);
   RUN_TEST(test_interrupt_diagnostic_reports_independent_read_failure);
-  RUN_TEST(test_boot_forces_off_ignores_saved_on);
-  RUN_TEST(test_boot_without_force_restores_saved_state);
   RUN_TEST(test_sr_commit_without_latch_fails_and_keeps_cache);
   RUN_TEST(test_sr_commit_with_latch_updates_cache);
-  RUN_TEST(test_output_on_backend_failure_reports_failure_and_keeps_off);
-  RUN_TEST(test_output_on_backend_failure_keeps_existing_on);
-  RUN_TEST(test_output_off_backend_failure_reports_failure_but_clears_state);
-  RUN_TEST(test_output_backend_success_applies_request);
+  RUN_TEST(test_parse_per_channel_output_commands);
+  RUN_TEST(test_parse_stop_all_get_and_legacy_commands);
+  RUN_TEST(test_parse_rejects_malformed_output_commands);
+  RUN_TEST(test_failed_channel_write_is_unknown_never_off);
+  RUN_TEST(test_channel_readback_requires_high_only_for_on_and_both_clear_for_off);
+  RUN_TEST(test_channel_on_needs_readable_clear_fault_sample);
   return UNITY_END();
 }

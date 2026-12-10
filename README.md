@@ -13,6 +13,30 @@ This is the active working repo for the full bench-supply platform, not just a s
 - USB hub board files and next-iter reference cleanup
 - bring-up notes, pin maps, and display evaluation references
 
+## Now / Next / Parked (2026-12-10)
+
+Start here. Detailed evidence limits are in the sections below and in
+`docs/FIRMWARE_DEVELOPMENT_PLAN.md`.
+
+**Done — first light on Rev-D (2026-12-10):** per-channel `OUTPUT CH1|CH2
+ON|OFF` / `STOP ALL` switch both rails from the F405; both hold under 10 Ω
+with the bench limit at ~1.3 A (the earlier dropout was the ~300 mA limit);
+calibrated telemetry current matches a series ammeter within 1% (CH1
+`ig5=0.74194`, CH2 `ig3=0.70602`). Details: F405 bench record in
+`docs/FIRMWARE_DEVELOPMENT_PLAN.md`, steps in
+[docs/REVD_FIRST_LIGHT_RUNSHEET.md](docs/REVD_FIRST_LIGHT_RUNSHEET.md).
+
+**Now — CrowPanel output controls** (#128/#78): Main = STOP ALL only, Detail =
+two-step ON and OFF per channel, live V/I. The current panel still sends the
+rejected legacy `OUTPUT ON`.
+
+**Next:** CV/CC truth (#77); VSET/MODE (#73); incoming 12 V monitor reads
+0.7–1.5 V below the meter (console-only, uncalibrated).
+
+**Parked** (label `parked`): fan control (#31–#36), startup self-tests
+(#37–#40), WiFi clock (#82), next hardware revision (#95), spare-ADC rails
+(#122), LED policy (#125). F103 profile work stays closed.
+
 ## Current restart direction (2026-12-08)
 
 The user reports the assembled Rev-D STM32F405/SuperMini HAT matches the

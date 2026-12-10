@@ -5,7 +5,28 @@ work going forward, replacing "figure it out from old handoff docs" with a
 single tracked list. Follow `docs/SYSTEM_DEVELOPMENT_WORKFLOW.md` for how to
 branch, PR, and merge each item below.
 
-## Immediate execution priority (2026-12-08)
+## Immediate execution priority (2026-12-10)
+
+Fresh-start reset: the AW9523 interrupt diagnostics (#137–#139) are merged
+and parked. The PB14 LOW question is answered with a meter, not more
+firmware. The current firmware stage is per-channel output commands per the
+#128 contract, followed by a first-light bench run (one rail ON, INA telemetry
+vs meter). See the README "Now / Next / Parked" block. Superseded F103/Rev-C
+bucket-evidence issues (#56, #58–#60) are closed.
+
+Per-channel output contract as implemented (bench steps in
+`docs/REVD_FIRST_LIGHT_RUNSHEET.md`):
+
+- CH1 = AW P0.1 high path (Q2/Q8) with P0.2 low path (Q1/Q7) held off; CH2 =
+  P0.3 high path (Q5/Q11) with P0.4 low path (Q4/Q10) held off. This follows
+  the 2026-10-07 bench evidence, where terminal output followed `Q2ON` /
+  `Q5ON` / `Q4ON` with Q3/Q9 low. It corrects the earlier "CH2 = P0.5 → Q9"
+  note below: P0.0/P0.5 (Q3/Q9) are buck ON/OFF controls and are not used.
+- ON requires a fresh, readable, clear AW fault sample; writes are verified by
+  readback; failures report `UNKNOWN`, never `OFF`; boot is always OFF.
+- `OUTPUT` no longer drives or persists D9 (heartbeat indicator only).
+
+### Earlier priority record (2026-12-08)
 
 The user reports the assembled Rev-D F405/SuperMini HAT matches the `My_Edits`
 PCB preserved by #130. Limited isolated tests are recorded in the initial
@@ -87,6 +108,166 @@ was not used for these tests.
 | Local I2C | PB8/SCL and PB9/SDA at 100 kHz accessed the on-HAT AHT20 at `0x38`; repeated status `0x18` and plausible temperature/humidity readings were observed. The diagnostic does not validate measurement accuracy or check the frame CRC. |
 | Connected main board | User subsequently reported powering the HAT from the main board and connecting I2C. The diagnostic repeatedly received ACKs at `0x40`, `0x41`, and `0x58`, expected by the existing firmware for two INA3221s and an AW9523, while AHT20 readings continued. The actual main-board revision and wiring were not independently verified. ACKs do not identify devices or validate INA measurements, AW outputs, bus voltage/pull-ups, rail sharing, or safe operation. |
 | CrowPanel UDI | The isolated F405 diagnostic was flashed and verified on 2026-12-04. Two Setup refreshes each produced all three `ACK:DIAG GET ...` responses on the panel console; `EVT:DIAG READY` was also observed. These replies contain no output or current-limit values. Clean-restart behavior, malformed-input handling on hardware, telemetry and control remain unverified. See the [display tracker](display-project/crowpanel-screens-tracker.md#live-uart-diagnostic). |
+
+#### Rev-D first light (2026-12-10)
+
+Image: `f405rg` from PR #140 at `7e00935a148fdedce00f2275f27c2aef2dc17e07`;
+`pio run -e f405rg` passed and ST-Link upload completed with `Verified OK`.
+The pre-flash 1 MiB internal-flash backup is outside the repository; its
+SHA-256 is
+`EA32E1798718639E2E19D27A7C0140D895EB72333F77EFD9409230040E8D5B8C`.
+The full console/build/ST-Link transcript is also outside the repository.
+
+The native USB CDC port was COM4 (`0483:5740`). It disconnected during the
+approved reset and re-enumerated after the one-time boot messages, so the
+expected `output: boot CH1=OFF CH2=OFF` and
+`aw95xx boot: int_en p0=0x3F p1=0xFF OK INT=HIGH` lines were not captured.
+No `boot OFF not confirmed` line was observed. Live C1/C2/C3 readback
+confirmed both outputs OFF, `p0=0x00`, fault sample OK, and INT HIGH. With the
+regulator INT wire reconnected, J18.4 measured 3.28 V to GND.
+
+| Step | Command | Reply | QSTATE | Meter V | INA V/I | Supply current | Result |
+|---|---|---|---|---|---|---|---|
+| C1 | `CMD:GET OUTPUT` | `ACK:OUTPUT CH1=OFF CH2=OFF` | not read | CH1 0.000; CH2 0.000 | not read | not recorded | PASS |
+| C2 | `QSTATE` | `p0=0x00`, all gate bits 0 | `0x00` | CH1 0.0035; CH2 0.0035 | not read | not recorded | PASS |
+| C3 | `FAULTDIAG` | `sample=OK P0.6=HIGH P0.7=HIGH`, INT before/after HIGH | not read | CH1 0.0035; CH2 0.0035 | not read | not recorded | PASS |
+| C4 | `CMD:OUTPUT CH1 ON` | `ACK`, then `EVT:OUTPUT CH1 ON` | not read in this step | CH1 5.0423; CH2 0.0031 | not read in this step | 0.217 A | PASS |
+| C5 | `QSTATE`, `INANOW` | `p0=0x02`; INA read succeeded | `0x02` (`Q2=1`) | CH1 5.043; CH2 0.0031 | 5 V CH1 5.048 V / 1.40 mA | 0.217 A | PASS |
+| C6 | `CMD:STOP ALL`, `QSTATE` | `ACK:STOP ALL`, `EVT:OUTPUT OFF`; all gate bits 0 | `0x00` | CH1 0.0036; CH2 0.0031 | not read | 0.210 A | PASS |
+| C7 | `CMD:OUTPUT CH2 ON`, `QSTATE`, `INANOW` | `ACK`, `EVT:OUTPUT CH2 ON`; INA read succeeded | `0x08` (`Q5=1`) | CH1 0.0034; CH2 3.3155 | 3V3 CH1 3.320 V / 0.60 mA; CH2 3.320 V / 0.40 mA | 0.212 A | PASS |
+| C8 | `CMD:STOP ALL`, `QSTATE` | `ACK:STOP ALL`, `EVT:OUTPUT OFF`; all gate bits 0 | `0x00` | CH1 0.0036; CH2 0.0032 | not read | 0.210 A | PASS |
+| C9 | `CMD:OUTPUT CH1 ON`, then `CMD:OUTPUT CH2 ON`; `QSTATE`, `INANOW` | both ACK/EVT pairs; both INA rails present | `0x0A` (`Q2=1`, `Q5=1`) | CH1 5.044; CH2 3.3163 | 5 V 5.048 V / 1.40 mA; 3V3 3.320 V / 0.60 mA | 0.219 A | PASS |
+| C10 | `CMD:OUTPUT CH1 OFF`, `QSTATE` | `ACK`, `EVT:OUTPUT CH1 OFF` | `0x08` (`Q5=1`) | CH1 0.0038; CH2 3.3165 | not read | 0.214 A | PASS |
+| C11 | `CMD:STOP ALL`, `QSTATE` | `ACK:STOP ALL`, `EVT:OUTPUT OFF`; all gate bits 0 | `0x00` | CH1 0.0032; CH2 0.0035 | not read | 0.213 A | PASS |
+| C12 | `CMD:OUTPUT ON`, `QSTATE`, safety `CMD:STOP ALL` | expected `ERR:OUTPUT ON unsupported`; then STOP ACK/OFF | `0x00` | CH1 0.0036; CH2 0.0031 | not read | 0.212 A | PASS (negative test) |
+| D1 | 10 ohm on CH1, `CMD:OUTPUT CH1 ON`, then `QSTATE`, `INANOW` | ACK/EVT ON, then unexpected `p0=0x00`; safety STOP ACK/OFF | `0x00` / `c0=0x00` immediately after ACK | CH1 0 V reported after STOP; CH2 not recorded | 5 V CH1 0.000 V / 0.00 mA; 3V3 all 0.000 V | 0 A reported after STOP | FAIL |
+| D1 retry | 10 ohm on CH1, `CMD:OUTPUT CH1 ON` | ACK/EVT ON, then USB CDC COM4 disappeared before QSTATE/INA; after re-enumeration, safety STOP ACK/OFF and `FAULTDIAG` remained clear | `0x00` after STOP | CH1 0 V; CH2 0 V after STOP | QSTATE/INA not captured before disconnect | 210 mA reported | FAIL |
+| D2 | 10 ohm on CH2 | not run | — | — | — | — | NOT RUN |
+
+Part C confirmed no-load mapping: CH1 followed AW P0.1 / `Q2`, and CH2
+followed AW P0.3 / `Q5`. D1 did not establish loaded 5 V operation under the
+connected 10 ohm load: immediately after ACK, QSTATE showed `p0=0x00` and
+INA showed 0 V; the operator then reported 0 V on CH1 after the safety STOP.
+`FAULTDIAG` after STOP still reported `sample=OK`, both fault sums HIGH, and
+INT HIGH. D2 was not attempted. Therefore the physical channel mapping is
+confirmed for no-load operation, while loaded operation is not yet validated.
+The D1 retry also disappeared from USB CDC immediately after the ACK/EVT ON
+pair and did not allow an immediate QSTATE/INA sample. It re-enumerated, then
+STOP ALL restored and confirmed `p0=0x00`; both outputs measured 0 V and the
+supply display showed 210 mA. A follow-up `FAULTDIAG` still reported OK/HIGH
+fault inputs with INT HIGH. This does not support blaming AW9523 INT for the
+loaded reset/dropout; the failure mechanism remains open.
+
+A subsequent live-load test enabled CH1 with no load first and verified
+5.048 V by INA with `p0=0x02`. The operator then connected the 10 ohm load
+while CH1 was ON and reported that the controller did not stay running and
+that the +3.3V_Boot rail appeared to be pulled down. No successful live-load
+voltage or current readings were captured before the controller became
+unavailable. This operator observation shifts the likely failure class toward
+a +3.3V_Boot collapse/MCU reset, but no rail-voltage trace or direct meter
+reading was captured to prove the cause.
+
+Follow-up analysis: D1's `c0=0x00` immediately after the ACK shows the
+regulator AW9523 itself reset; it is powered from +3.3V Boot. In the
+regulator netlist, CH1, CH2 and +5V_Boot are separate LM2596 bucks sharing one
++12V input behind F1 and RT1 (5 Ω cold NTC). +3.3V Boot comes from the HAT,
+derived from +5V_Boot. A CH1 load can therefore only collapse +3.3V Boot
+through the shared 12 V input: the bench-supply current limit or the RT1 drop
+are the leading suspects. Diagnosis steps are in
+`docs/REVD_FIRST_LIGHT_RUNSHEET.md` Part E. The firmware now detects an AW
+reset, re-initialises it and forces both channels to a confirmed OFF, so a
+reset no longer leaves `GET OUTPUT` claiming ON.
+
+#### Rev-D loaded dropout diagnosis (Part E, 2026-12-10)
+
+Image: current `phil-cia-project-status-reset` at `87a83c7`, which includes
+`be20011`; `pio run -e f405rg` passed and ST-Link upload reported
+`Verified OK`. The pre-flash 1 MiB backup is outside the repository; SHA-256
+`D47BC9EDBC0EE8AD350F058597966841B3632767DDC705E7963C006C46EA48CB`.
+The full console/build/ST-Link transcript is also outside the repository.
+
+Boot log lines were not captured over USB CDC because the F405 printed about
+150 ms after reset, before Windows reattached COM4. This is enumeration
+timing, not a fault. State was verified by read-back: `GET OUTPUT` reported
+CH1=OFF/CH2=OFF, `QSTATE` reported `p0=0x00 c0=0xC0` with all Q bits 0,
+`INTDIAG` reported `INT=HIGH int_p0=3F int_p1=FF`, and `FAULTDIAG` reported
+`sample=OK P0.6=HIGH P0.7=HIGH INT_before=HIGH INT_after=HIGH`. J18.4 measured
+3.28 V to GND.
+
+Part E was meter-only; no scope was available on J7.3/J7.4.
+
+| Step | Action/command | Reply | QSTATE | J3 / J7.4 / J7.3 / J7.2 V | CH meter V | INA V/I | Supply current / CC | Result |
+|---|---|---|---|---|---|---|---|---|
+| E1 | Set supply to 12.0 V; current limit adjusted above the requested 1.2 A setting | no command | `0x00` / `c0=0xC0` from Step C | not measured | outputs OFF | not read | limit reported 1.285 A; idle 211 mA; CC OFF | PASS for limit-margin test |
+| E2 | No load; `CMD:OUTPUT CH1 ON`, `QSTATE`, `INANOW`, then STOP ALL | ACK/EVT ON; expected gate bit; STOP ACK/EVT OFF | ON `0x02` / `c0=0xC0`; after STOP `0x00` / `c0=0xC0` | J3 not recorded; J7.4 11.95; J7.3 3.28; J7.2 not recorded | CH1 not reported in this pass; prior console state ON | 5 V CH1 5.048 V / 1.40 mA; input 11.248 V / 153.33 mA | 217 mA; CC OFF | PASS |
+| E3 / D1-equivalent | 10 ohm on CH1; `CMD:OUTPUT CH1 ON`, `QSTATE`, `INANOW`, then STOP ALL | ACK/EVT ON; expected gate bit; STOP ACK/EVT OFF | ON `0x02` / `c0=0xC0`; after STOP `0x00` / `c0=0xC0` | J3 11.99; J7.4 11.95; J7.3 3.28; J7.2 not required because rails held | CH1 5.00099 V; CH2 not reported during ON; both 0 V after STOP | 5 V CH1 5.032 V / 64.40 mA; input 10.400 V / 386.67 mA | 480 mA; CC OFF throughout | VOLTAGE PASS; INA current criterion FAIL |
+| E4 | `CMD:STOP ALL` | `ACK:STOP ALL`, `EVT:OUTPUT OFF` | `0x00` / `c0=0xC0` | not remeasured | CH1 0 V; CH2 0 V | not read | not reported after STOP | PASS |
+| D1 | E3 above used the 10 ohm CH1 D1 condition; operator declined a redundant second CH1 run | ACK/EVT ON and stable gate state | `0x02` / `c0=0xC0` | as E3 | CH1 5.00099 V, inside 4.75-5.25 V | 64.40 mA is far outside 10% of V/R (`about 0.500 A`) | 480 mA; CC OFF | RAIL PASS; FORMAL INA FAIL |
+| D2 | 10 ohm on CH2; `CMD:OUTPUT CH2 ON`, `QSTATE`, `INANOW`, then STOP ALL | ACK/EVT ON; STOP ACK/EVT OFF | ON `0x08` / `c0=0xC0`; after STOP `0x00` / `c0=0xC0` | J3 11.95; J7.4 11.95; J7.3 3.287; J7.2 not measured because rails held | CH2 3.3082 V; CH1 0 V | 3V3 CH1 3.320 V / 44.80 mA; input 10.872 V / 311.11 mA | 336 mA; CC OFF | RAIL PASS; FORMAL INA FAIL |
+
+Proven from this run: with the current limit increased to 1.285 A, the HAT
+and both loaded rails remained running; CH1 held 5.00099 V at a 480 mA
+supply load, CH2 held 3.3082 V at a 336 mA supply load, J7.4 held essentially
+steady, J7.3 stayed at about 3.28 V, and J3 was 11.95-11.99 V. AW9523 state
+remained `c0=0xC0` during both ON tests. The original approximately 300 mA
+limit could not support the approximately 480 mA CH1 loaded case, so the
+current-limit suspect is strongly supported as the cause of the earlier
+dropout. RT1 is not supported as the cause at this load because E3 showed
+only about 0.04 V from J3 to J7.4. The +3.3V_Boot/HAT path is also not
+supported as the initiating cause because J7.3 held 3.28 V in E3. These are
+meter-only conclusions; no transient scope trace proves inrush behavior.
+
+The console's INA current values do not match the bench supply/load-current
+scale: CH1 reported 64.40 mA while the supply increased to 480 mA and CH2
+reported 44.80 mA while the supply was 336 mA. Therefore D1 and D2 pass the
+voltage/running criterion but do not pass the documented INA-current accuracy
+criterion. Outputs were left OFF after D2.
+
+#### Rev-D current calibration (Part F, 2026-12-10)
+
+Image: `f405rg` at `b94a68b`; build and ST-Link upload passed. Continuation
+image `c2dbb0f` adds the calibrated-telemetry lines and was also built and
+uploaded with `Verified OK`. The 1 MiB pre-flash backup is outside the
+repository, SHA-256
+`DE22098C5471B84512A35F9D30270AE2293C9E2913A575D4AB23EDECFBC77907`.
+The full console/build/ST-Link transcript is outside the repository.
+
+F1 `BOOTLOG` contained both required lines and reported the initial 5 V and
+3V3 gains as `ig=1.00000 ioff_mA=0.00`. `CALSHOW` confirmed those values.
+
+| Step | Command/action | INA mA | Ammeter mA | Ratio / CALSET | CALSHOW / reply | Result |
+|---|---|---:|---:|---|---|---|
+| F1 | `BOOTLOG`, `CALSHOW` | not applicable | not applicable | not applicable | 5 V and 3V3: `ig=1.00000 ioff_mA=0.00` | PASS |
+| F2 first attempt | 10 ohm CH1 + series ammeter; `CMD:OUTPUT CH1 ON`; `INANOW`; `INARAILS` | 560.00 | 458 | `560 / 458 = 1.22271` | `ACK/EVT OUTPUT CH1 ON`; INA 5.032 V | FAIL ratio gate: below 1.25 |
+| Safety after first F2 | `CMD:STOP ALL`, `QSTATE`, `CMD:GET OUTPUT` | not read | not reported | no `CALSET` sent | STOP `ERR:... write fail CH1=UNKNOWN CH2=UNKNOWN`; QSTATE P0 readback unavailable; GET reports both UNKNOWN | FAIL; operator physically turned supply off |
+| Retry F2 | Clean power cycle; 10 ohm CH1 + series ammeter; ON, `INANOW`, `INARAILS` | 620.00 | 460 | `620 / 460 = 1.34783` | ACK/EVT ON; INA 5.032 V; STOP ACK/OFF afterward | PASS ratio gate, near upper 1.35 limit |
+| F3 | `CMD:STOP ALL`, compute gain, `CALSET 5V 1 0 0.74194 0`, `CALSHOW` | 620.00 raw | 460 | `ig5 = 460 / 620 = 0.74194` | 5 V `ig=0.74194`; 3V3 `ig=1.00000` | PASS write/readback |
+| F4 first check | `CMD:OUTPUT CH1 ON`, `INANOW`, then STOP ALL | 620.00 raw | 458 | raw-to-ammeter difference 35.37% | ACK/EVT ON; old `INANOW` showed no telemetry-calibrated line; STOP ACK/OFF | SUPERSEDED: raw line checked by mistake |
+| F4 continuation recheck | `c2dbb0f`: CH1 10 ohm; ON, `INANOW`, then STOP ALL | raw 622.00; calibrated 461.49 | 460 | calibrated difference `0.324%` | `ina cal 5V: 461.49mA (telemetry)`; final QSTATE `0x00 c0=0xC0` | PASS |
+| F5 continuation | Move 10 ohm + series ammeter to CH2; `CMD:OUTPUT CH2 ON`, `INANOW` | raw 430.00; calibrated 430.00 with `ig3=1.00000` | 306 | `430 / 306 = 1.40523` | ACK/EVT ON; CH2 3.320 V; then STOP ACK/OFF | FAIL ratio gate: above 1.40 |
+| F5 CH2-approved re-run | Operator approved a CH2-only rerun limit of 1.25-1.55; 10 ohm + series ammeter on CH2; `CMD:OUTPUT CH2 ON`, `INANOW`, STOP ALL | raw 432.00; calibrated 432.00 with `ig3=1.00000` | 305 | `432 / 305 = 1.41639` | ACK/EVT ON; CH2 3.301 V; supply 0.331 A; CC OFF; STOP ACK/OFF | PASS under operator-approved limit |
+| F6 continuation | `CALSET 3V3 1 0 0.70602 0`, `CALSHOW` | 432.00 raw | 305 | `ig3 = 305 / 432 = 0.70602` | 3V3 `ig=0.70602`; 5 V `ig=0.74194` preserved | PASS write/readback |
+| F7 continuation | `CMD:OUTPUT CH2 ON`, `INANOW`, then STOP ALL and GET OUTPUT | raw 430.00; calibrated 303.59 | 0.306 A (306 mA) | calibrated difference `0.787%` | `ina cal 3V3: 303.59mA`; CH2 3.3086 V; STOP ACK/OFF; GET `CH1=OFF CH2=OFF` | PASS |
+
+The first attempt was stopped without calibration because its raw ratio was
+below the documented gate. On the clean retry, F2 passed at 1.34783 and
+`ig5=0.74194` was written and read back successfully. F4 nevertheless
+reported the same 620.00 mA as before calibration, versus a 458 mA series
+ammeter reading. That first F4 conclusion is superseded: the line was raw
+hardware-current output, and `CALSET` gain applies only to telemetry.
+At `c2dbb0f`, `ina cal 5V` reported 461.49 mA against a 460 mA ammeter
+reading, so F4 passes. The CH2 raw ratio was 430/306 = 1.40523, above the
+1.40 gate, so F6/F7 were stopped without a 3V3 `CALSET`; `ig3` remains
+1.00000. The F5 bench-supply current was reported as 0.333 A and CC was
+OFF. The operator then approved a CH2-only rerun limit of 1.25-1.55 without
+changing or relabeling that earlier FAIL. Under that approved limit, F5
+re-ran at 432/305 = 1.41639 and passed; `ig3=0.70602` was written and read
+back without changing `ig5=0.74194`. F7 passed with 303.59 mA calibrated
+telemetry against a 306 mA series ammeter reading. Final GET OUTPUT reported
+both channels OFF. No firmware was edited during the bench run.
+
+The 0x41 CH3 incoming monitor remains outside the CALSET 5V/3V3 paths and
+still uses its 18 mOhm shunt value.
 
 Reproducible isolated LED, USB, I2C, and UDI test projects are under
 `stm32-bluepill-bringup/revd_*_test_project/`; the UDI diagnostic was the last
