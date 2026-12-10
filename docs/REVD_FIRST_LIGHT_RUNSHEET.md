@@ -189,6 +189,13 @@ Setup: supply 12.0 V, limit ≥1.2 A, ammeter **in series** with the 10 Ω load.
 
 If the raw INA reading in F2 is not about 25–40% above the ammeter, stop:
 the copper-resistance explanation does not fit, so do not calibrate.
+F5 (CH2, 2026-12-10) **failed** this gate: raw 430 mA vs 306 mA ammeter,
+ratio 1.405. It stays recorded as a fail. A CH2-specific gate of 1.25–1.55 is
+**proposed, not approved or applied**. The case for it: the 2026-10-07 CH2
+capture gave about 1.49 (456 mA raw ×10 vs 306.7 mA from V/R), which means an
+effective shunt of about 28–30 mΩ, against about 27 mΩ on CH1. If the
+operator approves that gate, F5 must be re-measured under it before any CH2
+`CALSET`; the failed result is not reclassified.
 (First CH1 run: raw 620 mA vs 458 mA ammeter, ratio 1.354; `ig5 = 0.74194`
 predicts 460 mA. The first F4 "fail" read the raw line, before `INANOW`
 printed the calibrated value.)
