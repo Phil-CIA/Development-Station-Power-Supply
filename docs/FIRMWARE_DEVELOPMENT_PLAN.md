@@ -268,10 +268,12 @@ The unmodified `pollUdiCommands`/`handleUdiCommandLine` path consumed the bytes
 
 Open items before later PRs:
 
-- The repo's Rev-C regulator schematic routes AW9523 `~INT` only to R43
-  (10 kΩ pull-up); its J6 carries SDA/SCL/GND. Confirm whether the fitted
-  regulator board brings INT to the HAT's J18 pin 4. Without it, PB14 idles
-  high and fault changes are sampled only once at boot.
+- The operator reports a four-wire ribbon from regulator J6 to HAT J18, with
+  pin 4 on each carrying INT. The repo's current Rev-C schematic instead shows
+  a three-pin J6 and routes AW9523 `~INT` only to R43 (10 kΩ pull-up). Treat
+  the reported assembly and the conflicting design source separately; neither
+  establishes actual interrupt delivery. Without delivery, PB14 can idle high
+  and fault changes can remain unsampled.
 - AW9523 P1.0 drives a yellow indicator LED only (D15 in the repo schematic,
   called D9 in bench docs). CH2 is P0.5 → Q9 → U4 `~ON/OFF`. Per #128, CH2
   control must not call `setD9PathEnabled`; the indicator needs its own owner
@@ -287,7 +289,10 @@ Open items before later PRs:
 Channel ON implementation remains on hold. A fresh KiCad 10.0.6 netlist export
 of the committed regulator Rev-C schematic and inspection of both PCB sources
 show the following; these are design-source observations, not measurements of
-the assembled hardware.
+the assembled hardware. On 2026-12-10 the operator reported a four-wire ribbon
+between regulator J6 and HAT J18, with pin 4 of each used for INT. This is the
+reported physical setup, not an assertion that the current sources match it or
+that interrupt delivery has been verified.
 
 | Endpoint | Current schematic and PCB source |
 |---|---|
@@ -317,26 +322,24 @@ validation. No polling-based authorization or channel ON behavior is added by
 this investigation. Existing bench-only direct gate commands remain unsafe for
 unapproved use; an ACK is not evidence of rail state.
 
-To resolve the physical uncertainty, with power removed and discharged, an
-operator should identify the fitted board revision and connector/cable pinout,
-then document continuity from U5.22 to R43.1 and to any proposed regulator
-connector INT contact, and from that contact through the cable and HAT J18.4
-to PB14; check R43.2 to the 3.3 V rail separately. Record resistance readings,
-probe points and photos, rather than assuming a short through R43 is continuity.
-Also check U5.12 to U10.8/U11.8 (warning), and U5.13 to U10.9/U11.9
-(critical).
-Where a physical INT route is absent, mark it absent rather than assuming the
-older netlist applies. Idle bias requires a separately approved powered
-measurement; do not infer it from unpowered continuity.
+The operator does not want continuity probing. A pragmatic next observation,
+only after approval and with outputs held off, is to capture existing CrowPanel
+console `RX` and `UDI_STATUS` without changing firmware or sending output
+commands. `RX` reports frame age, errors and protection flags; `UDI_STATUS`
+shows event count and last event. An observed `FAULT CLEAR` or clear flags
+reflects the last successful sample, not proof of present input levels, INT
+delivery or alert operation. The binary frame has no fault-availability bit.
+The existing STM32 `QSTATE` reads AW output and configuration registers, not
+the fault inputs; `AWPROBE` checks address ACK only. Neither verifies INT.
+`GET STATE` reports the cached fault summary as `F=OK`, `TRIP` or `NA`, but the
+CrowPanel console does not expose a raw `GET STATE` command. Do not use
+`AWMODE` as a read-only check: it writes configuration.
 
-After an explicitly approved fault-observation test method with channel outputs
-held off is defined, capture idle bias and independent warning and critical
-assertion and clearing at the source and AW input, alongside firmware
-`GET STATE`, events and timing. Verify both HIGH = clear, either LOW = trip, and
-failed reads = unavailable in `GET STATE`; the binary telemetry has no
-fault-availability bit. Record the firmware revision, configuration and
-instrumentation. Do not short alert nets, inject faults, flash, or enable
-outputs as part of this source-only investigation. Keep channel ON held until
+No fault injection, hardware modification, flash, reset or output command is
+authorized by this source review. Record any naturally occurring fault events
+and timestamps without inducing them. Idle-only observations cannot establish
+assert/clear behavior, fault-input wiring or response time; an approved
+end-to-end observation method remains outstanding. Keep channel ON held until
 the chosen observation mechanism and its response are validated.
 
 #### Software OUTPUT OFF restored (2026-12-08 09:17)

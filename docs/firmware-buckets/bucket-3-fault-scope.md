@@ -99,6 +99,13 @@ connection. See the fault observation source reconciliation in
 `docs/FIRMWARE_DEVELOPMENT_PLAN.md` for DRC findings, polling limitations and
 the outstanding physical evidence. Channel ON remains held.
 
+On 2026-12-10 the operator reported a four-wire J6-to-J18 ribbon with INT on
+pin 4 at each end and declined continuity probing. The reported assembly
+differs from the current three-pin J6 source; it does not by itself prove
+interrupt delivery. The firmware development plan records a possible
+outputs-off, no-injection observation using existing display diagnostics,
+subject to approval, and its limits.
+
 ## Exit criteria
 
 Bucket 3 is complete only when all criteria below are true for current Rev-C:
