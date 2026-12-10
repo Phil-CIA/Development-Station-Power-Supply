@@ -335,6 +335,16 @@ the fault inputs; `AWPROBE` checks address ACK only. Neither verifies INT.
 CrowPanel console does not expose a raw `GET STATE` command. Do not use
 `AWMODE` as a read-only check: it writes configuration.
 
+The source now also provides the full-bench STM32 console command `FAULTDIAG`.
+It performs a fresh AW P0 read via the existing fault service, reports read
+success or failure, P0.6/P0.7, INT before/after, and the last shared event.
+Reading P0 acknowledges its interrupt (AW9523B datasheet p. 11); the command
+can update the cached fault summary and emit a normal event, but does not write
+AW output/configuration registers. The sample does not verify input mode or
+physical wiring. This source change is not a flash or bench observation, and
+an idle reading does not demonstrate a fault transition or INT delivery. A
+transient that ends before the sample may be acknowledged without being seen.
+
 No fault injection, hardware modification, flash, reset or output command is
 authorized by this source review. Record any naturally occurring fault events
 and timestamps without inducing them. Idle-only observations cannot establish

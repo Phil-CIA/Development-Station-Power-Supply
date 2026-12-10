@@ -91,6 +91,7 @@ The full-bench profile (`bluepill_f103c8_bench`) additionally includes:
 - `QSEQ`
 - `INAPROBE`, `INANOW`, `INARAILS`, `INADIAG`
 - `AWPROBE`, `AWMODE`, `AWHB`, `AWP10ON`, `AWP10OFF`, `Q9DIAG`
+- `FAULTDIAG`
 
 Both profiles retain the display-over-UDI command channel on USART3:
 
@@ -115,6 +116,17 @@ Range pair notes:
 AW9523 mode notes:
 - Control commands force AW9523 into GPIO + push-pull mode before writing outputs.
 - `AWMODE` explicitly reapplies and prints mode registers (`GCR`, `LEDMODE_P0`, `LEDMODE_P1`) for bench verification.
+- `FAULTDIAG` samples P0.6/P0.7, prints read success, INT before/after, and
+  the last shared fault event. Failure prints `NA` for both inputs. The command
+  uses the normal fault/event path and writes no AW configuration or output
+  registers, but the P0 input read acknowledges the P0 interrupt (AW9523B
+  datasheet p. 11) and can update the cached fault state and emit an event.
+  An interrupt caused by a transient that has already cleared may be
+  acknowledged without revealing that transient.
+  `sample=OK` means the I2C read succeeded, not that pin configuration or
+  wiring is verified; INT levels and an idle sample do not prove fault
+  assertion/clear or interrupt delivery. This command requires firmware
+  containing it and separately approved operation; it does not enable outputs.
 
 ## Telemetry
 

@@ -1,6 +1,7 @@
 #include <unity.h>
 
 #include "control_policy.h"
+#include "fault_diagnostic.h"
 
 using control_policy::applyOutputRequest;
 using control_policy::activeLowFaultSumActive;
@@ -22,6 +23,22 @@ void test_active_low_fault_sum_ignores_non_fault_inputs() {
   TEST_ASSERT_TRUE(activeLowFaultSumActive(0xBF, 0xC0));
   TEST_ASSERT_TRUE(activeLowFaultSumActive(0x7F, 0xC0));
   TEST_ASSERT_TRUE(activeLowFaultSumActive(0x3F, 0xC0));
+}
+
+void test_fault_diagnostic_reports_fresh_input_and_last_event() {
+  char buf[128];
+  fault_diagnostic::format(buf, sizeof(buf), true, 0x80, false, true, true, true);
+  TEST_ASSERT_EQUAL_STRING("faultdiag sample=OK P0.6=LOW P0.7=HIGH INT_before=LOW INT_after=HIGH last_evt=TRIP", buf);
+  fault_diagnostic::format(buf, sizeof(buf), true, 0xC0, true, true, true, false);
+  TEST_ASSERT_EQUAL_STRING("faultdiag sample=OK P0.6=HIGH P0.7=HIGH INT_before=HIGH INT_after=HIGH last_evt=CLEAR", buf);
+}
+
+void test_fault_diagnostic_does_not_report_stale_input_after_failure() {
+  char buf[128];
+  fault_diagnostic::format(buf, sizeof(buf), false, 0xC0, true, false, false, false);
+  TEST_ASSERT_EQUAL_STRING("faultdiag sample=ERR P0.6=NA P0.7=NA INT_before=HIGH INT_after=LOW last_evt=NA", buf);
+  fault_diagnostic::format(buf, sizeof(buf), false, 0x00, false, false, true, true);
+  TEST_ASSERT_EQUAL_STRING("faultdiag sample=ERR P0.6=NA P0.7=NA INT_before=LOW INT_after=LOW last_evt=TRIP", buf);
 }
 
 // F405 boot policy: saved ON is not restored.
@@ -78,6 +95,8 @@ int main() {
   UNITY_BEGIN();
   RUN_TEST(test_active_low_fault_sum_all_input_combinations);
   RUN_TEST(test_active_low_fault_sum_ignores_non_fault_inputs);
+  RUN_TEST(test_fault_diagnostic_reports_fresh_input_and_last_event);
+  RUN_TEST(test_fault_diagnostic_does_not_report_stale_input_after_failure);
   RUN_TEST(test_boot_forces_off_ignores_saved_on);
   RUN_TEST(test_boot_without_force_restores_saved_state);
   RUN_TEST(test_sr_commit_without_latch_fails_and_keeps_cache);
