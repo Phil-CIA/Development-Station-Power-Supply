@@ -47,6 +47,15 @@ reapplies the policy if they changed (`aw95xx: int_en was ... (reset?)`).
 This bounds a reset-induced LOW to about a second; it is not an instant fix.
 Re-check after flashing (Part B step 3).
 
+**Post-flash result (2026-12-10, operator):** with the regulator-side INT
+wire reconnected, J18.4 measured **3.28 V** to GND. `FAULTDIAG` reported
+`sample=OK P0.6=HIGH P0.7=HIGH INT_before=HIGH INT_after=HIGH last_evt=CLEAR`.
+U5.22 was not measured and `INTDIAG` was not run in this pass. The one-time
+USB CDC boot lines were not captured because the port re-enumerated after
+reset; neither required boot string was observed, and no failure boot string
+was observed. Part C used live `GET OUTPUT`, `QSTATE`, and `FAULTDIAG`
+readback to establish the running state.
+
 Original check, kept for reference:
 
 Channel ON does **not** depend on INT: ON takes a fresh I2C fault sample. This

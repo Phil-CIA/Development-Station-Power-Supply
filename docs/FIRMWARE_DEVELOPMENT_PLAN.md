@@ -109,6 +109,48 @@ was not used for these tests.
 | Connected main board | User subsequently reported powering the HAT from the main board and connecting I2C. The diagnostic repeatedly received ACKs at `0x40`, `0x41`, and `0x58`, expected by the existing firmware for two INA3221s and an AW9523, while AHT20 readings continued. The actual main-board revision and wiring were not independently verified. ACKs do not identify devices or validate INA measurements, AW outputs, bus voltage/pull-ups, rail sharing, or safe operation. |
 | CrowPanel UDI | The isolated F405 diagnostic was flashed and verified on 2026-12-04. Two Setup refreshes each produced all three `ACK:DIAG GET ...` responses on the panel console; `EVT:DIAG READY` was also observed. These replies contain no output or current-limit values. Clean-restart behavior, malformed-input handling on hardware, telemetry and control remain unverified. See the [display tracker](display-project/crowpanel-screens-tracker.md#live-uart-diagnostic). |
 
+#### Rev-D first light (2026-12-10)
+
+Image: `f405rg` from PR #140 at `7e00935a148fdedce00f2275f27c2aef2dc17e07`;
+`pio run -e f405rg` passed and ST-Link upload completed with `Verified OK`.
+The pre-flash 1 MiB internal-flash backup is outside the repository; its
+SHA-256 is
+`EA32E1798718639E2E19D27A7C0140D895EB72333F77EFD9409230040E8D5B8C`.
+The full console/build/ST-Link transcript is also outside the repository.
+
+The native USB CDC port was COM4 (`0483:5740`). It disconnected during the
+approved reset and re-enumerated after the one-time boot messages, so the
+expected `output: boot CH1=OFF CH2=OFF` and
+`aw95xx boot: int_en p0=0x3F p1=0xFF OK INT=HIGH` lines were not captured.
+No `boot OFF not confirmed` line was observed. Live C1/C2/C3 readback
+confirmed both outputs OFF, `p0=0x00`, fault sample OK, and INT HIGH. With the
+regulator INT wire reconnected, J18.4 measured 3.28 V to GND.
+
+| Step | Command | Reply | QSTATE | Meter V | INA V/I | Supply current | Result |
+|---|---|---|---|---|---|---|---|
+| C1 | `CMD:GET OUTPUT` | `ACK:OUTPUT CH1=OFF CH2=OFF` | not read | CH1 0.000; CH2 0.000 | not read | not recorded | PASS |
+| C2 | `QSTATE` | `p0=0x00`, all gate bits 0 | `0x00` | CH1 0.0035; CH2 0.0035 | not read | not recorded | PASS |
+| C3 | `FAULTDIAG` | `sample=OK P0.6=HIGH P0.7=HIGH`, INT before/after HIGH | not read | CH1 0.0035; CH2 0.0035 | not read | not recorded | PASS |
+| C4 | `CMD:OUTPUT CH1 ON` | `ACK`, then `EVT:OUTPUT CH1 ON` | not read in this step | CH1 5.0423; CH2 0.0031 | not read in this step | 0.217 A | PASS |
+| C5 | `QSTATE`, `INANOW` | `p0=0x02`; INA read succeeded | `0x02` (`Q2=1`) | CH1 5.043; CH2 0.0031 | 5 V CH1 5.048 V / 1.40 mA | 0.217 A | PASS |
+| C6 | `CMD:STOP ALL`, `QSTATE` | `ACK:STOP ALL`, `EVT:OUTPUT OFF`; all gate bits 0 | `0x00` | CH1 0.0036; CH2 0.0031 | not read | 0.210 A | PASS |
+| C7 | `CMD:OUTPUT CH2 ON`, `QSTATE`, `INANOW` | `ACK`, `EVT:OUTPUT CH2 ON`; INA read succeeded | `0x08` (`Q5=1`) | CH1 0.0034; CH2 3.3155 | 3V3 CH1 3.320 V / 0.60 mA; CH2 3.320 V / 0.40 mA | 0.212 A | PASS |
+| C8 | `CMD:STOP ALL`, `QSTATE` | `ACK:STOP ALL`, `EVT:OUTPUT OFF`; all gate bits 0 | `0x00` | CH1 0.0036; CH2 0.0032 | not read | 0.210 A | PASS |
+| C9 | `CMD:OUTPUT CH1 ON`, then `CMD:OUTPUT CH2 ON`; `QSTATE`, `INANOW` | both ACK/EVT pairs; both INA rails present | `0x0A` (`Q2=1`, `Q5=1`) | CH1 5.044; CH2 3.3163 | 5 V 5.048 V / 1.40 mA; 3V3 3.320 V / 0.60 mA | 0.219 A | PASS |
+| C10 | `CMD:OUTPUT CH1 OFF`, `QSTATE` | `ACK`, `EVT:OUTPUT CH1 OFF` | `0x08` (`Q5=1`) | CH1 0.0038; CH2 3.3165 | not read | 0.214 A | PASS |
+| C11 | `CMD:STOP ALL`, `QSTATE` | `ACK:STOP ALL`, `EVT:OUTPUT OFF`; all gate bits 0 | `0x00` | CH1 0.0032; CH2 0.0035 | not read | 0.213 A | PASS |
+| C12 | `CMD:OUTPUT ON`, `QSTATE`, safety `CMD:STOP ALL` | expected `ERR:OUTPUT ON unsupported`; then STOP ACK/OFF | `0x00` | CH1 0.0036; CH2 0.0031 | not read | 0.212 A | PASS (negative test) |
+| D1 | 10 ohm on CH1, `CMD:OUTPUT CH1 ON`, then `QSTATE`, `INANOW` | ACK/EVT ON, then unexpected `p0=0x00`; safety STOP ACK/OFF | `0x00` / `c0=0x00` immediately after ACK | CH1 0 V reported after STOP; CH2 not recorded | 5 V CH1 0.000 V / 0.00 mA; 3V3 all 0.000 V | 0 A reported after STOP | FAIL |
+| D2 | 10 ohm on CH2 | not run | — | — | — | — | NOT RUN |
+
+Part C confirmed no-load mapping: CH1 followed AW P0.1 / `Q2`, and CH2
+followed AW P0.3 / `Q5`. D1 did not establish loaded 5 V operation under the
+connected 10 ohm load: immediately after ACK, QSTATE showed `p0=0x00` and
+INA showed 0 V; the operator then reported 0 V on CH1 after the safety STOP.
+`FAULTDIAG` after STOP still reported `sample=OK`, both fault sums HIGH, and
+INT HIGH. D2 was not attempted. Therefore the physical channel mapping is
+confirmed for no-load operation, while loaded operation is not yet validated.
+
 Reproducible isolated LED, USB, I2C, and UDI test projects are under
 `stm32-bluepill-bringup/revd_*_test_project/`; the UDI diagnostic was the last
 image flashed. The earlier I2C image sends AHT20 measurement commands and may
