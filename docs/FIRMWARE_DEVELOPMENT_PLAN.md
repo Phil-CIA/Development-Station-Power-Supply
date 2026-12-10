@@ -236,14 +236,20 @@ F1 `BOOTLOG` contained both required lines and reported the initial 5 V and
 | Step | Command/action | INA mA | Ammeter mA | Ratio / CALSET | CALSHOW / reply | Result |
 |---|---|---:|---:|---|---|---|
 | F1 | `BOOTLOG`, `CALSHOW` | not applicable | not applicable | not applicable | 5 V and 3V3: `ig=1.00000 ioff_mA=0.00` | PASS |
-| F2 | 10 ohm CH1 + series ammeter; `CMD:OUTPUT CH1 ON`; `INANOW`; `INARAILS` | 560.00 | 458 | `560 / 458 = 1.22271` | `ACK/EVT OUTPUT CH1 ON`; INA 5.032 V | FAIL ratio gate: below 1.25 |
-| Safety after F2 | `CMD:STOP ALL`, `QSTATE`, `CMD:GET OUTPUT` | not read | not reported | no `CALSET` sent | STOP `ERR:... write fail CH1=UNKNOWN CH2=UNKNOWN`; QSTATE P0 readback unavailable; GET reports both UNKNOWN | FAIL; operator physically turned supply off |
-| F3–F7 | not attempted after F2 ratio failure | — | — | no `CALSET` | not read | NOT RUN |
+| F2 first attempt | 10 ohm CH1 + series ammeter; `CMD:OUTPUT CH1 ON`; `INANOW`; `INARAILS` | 560.00 | 458 | `560 / 458 = 1.22271` | `ACK/EVT OUTPUT CH1 ON`; INA 5.032 V | FAIL ratio gate: below 1.25 |
+| Safety after first F2 | `CMD:STOP ALL`, `QSTATE`, `CMD:GET OUTPUT` | not read | not reported | no `CALSET` sent | STOP `ERR:... write fail CH1=UNKNOWN CH2=UNKNOWN`; QSTATE P0 readback unavailable; GET reports both UNKNOWN | FAIL; operator physically turned supply off |
+| Retry F2 | Clean power cycle; 10 ohm CH1 + series ammeter; ON, `INANOW`, `INARAILS` | 620.00 | 460 | `620 / 460 = 1.34783` | ACK/EVT ON; INA 5.032 V; STOP ACK/OFF afterward | PASS ratio gate, near upper 1.35 limit |
+| F3 | `CMD:STOP ALL`, compute gain, `CALSET 5V 1 0 0.74194 0`, `CALSHOW` | 620.00 raw | 460 | `ig5 = 460 / 620 = 0.74194` | 5 V `ig=0.74194`; 3V3 `ig=1.00000` | PASS write/readback |
+| F4 | `CMD:OUTPUT CH1 ON`, `INANOW`, then STOP ALL | 620.00 | 458 | difference 35.37% | ACK/EVT ON; reading unchanged after gain; STOP ACK/OFF; final QSTATE `0x00 c0=0xC0` | FAIL: outside ±5% |
+| F5–F7 | not attempted after F4 calibration-application failure | — | — | no 3V3 `CALSET` | `ig3=1.00000` remained | NOT RUN |
 
-No current calibration was applied. The initial gain values remain
-unmodified in the documented firmware state, but the run ended with AW9523
-P0 readback unavailable and software output state UNKNOWN, followed by the
-operator physically turning the bench supply off.
+The first attempt was stopped without calibration because its raw ratio was
+below the documented gate. On the clean retry, F2 passed at 1.34783 and
+`ig5=0.74194` was written and read back successfully. F4 nevertheless
+reported the same 620.00 mA as before calibration, versus a 458 mA series
+ammeter reading, so the stored 5 V current gain was not reflected in the
+loaded high-range current result. No 3V3 calibration was attempted and
+`ig3` remains 1.00000. No firmware was changed during this run.
 
 The 0x41 CH3 incoming monitor remains outside the CALSET 5V/3V3 paths and
 still uses its 18 mOhm shunt value.
