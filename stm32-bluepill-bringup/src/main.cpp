@@ -1478,6 +1478,19 @@ void handleCommand(const String& cmd_in) {
     } else {
       logConsole("ina 3V3 0x41: read failed");
     }
+    // Same calibrated HIGH-channel values the telemetry frame publishes.
+    const Ina3221Reading* rails[2] = {ok_5v ? &ina_5v : nullptr, ok_3v3 ? &ina_3v3 : nullptr};
+    const uint8_t addrs[2] = {INA3221_ADDR_5V, INA3221_ADDR_3V3};
+    const char* names[2] = {"5V", "3V3"};
+    for (int r = 0; r < 2; ++r) {
+      if (rails[r] == nullptr) continue;
+      const RailCalibrationConfig& cal = calibrationForRail(addrs[r]);
+      char v[16], i[16], msg[80];
+      formatVoltageValue(applyVoltageCalibration(rails[r]->channel[0].bus_V, cal), v, sizeof(v));
+      formatCurrentValue(applyCurrentCalibration(rails[r]->channel[0].current_mA, cal), i, sizeof(i));
+      snprintf(msg, sizeof(msg), "ina cal %s: %sV %smA (telemetry)", names[r], v, i);
+      logConsole(msg);
+    }
     return;
   }
 

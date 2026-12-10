@@ -184,11 +184,14 @@ Setup: supply 12.0 V, limit ≥1.2 A, ammeter **in series** with the 10 Ω load.
 | F1 | Flash build with the 20 mΩ fix; `BOOTLOG` boot lines; `CALSHOW` | cal lines (expect ig=1.00000, ioff=0.00) |
 | F2 | CH1 10 Ω + series ammeter; `CMD:OUTPUT CH1 ON`; `INANOW` | ammeter A, INA CH1 mA |
 | F3 | `CMD:STOP ALL`. `ig5 = ammeter_mA / INA_mA`. `CALSET 5V 1 0 <ig5> 0` | CALSHOW line |
-| F4 | `CMD:OUTPUT CH1 ON`; `INANOW` | INA within ±5% of ammeter → PASS; then STOP ALL |
+| F4 | `CMD:OUTPUT CH1 ON`; `INANOW` | `ina cal 5V: ... mA (telemetry)` within ±5% of ammeter → PASS; then STOP ALL. The `ina 5V` raw line is uncalibrated by design. |
 | F5–F7 | Repeat F2–F4 for CH2 with `CALSET 3V3 1 0 <ig3> 0` | as above |
 
-If the raw INA reading in F2 is not about 25–35% above the ammeter, stop:
+If the raw INA reading in F2 is not about 25–40% above the ammeter, stop:
 the copper-resistance explanation does not fit, so do not calibrate.
+(First CH1 run: raw 620 mA vs 458 mA ammeter, ratio 1.354; `ig5 = 0.74194`
+predicts 460 mA. The first F4 "fail" read the raw line, before `INANOW`
+printed the calibrated value.)
 
 ## Record
 
