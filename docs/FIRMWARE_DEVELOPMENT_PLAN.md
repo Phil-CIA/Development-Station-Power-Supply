@@ -178,6 +178,51 @@ are the leading suspects. Diagnosis steps are in
 reset, re-initialises it and forces both channels to a confirmed OFF, so a
 reset no longer leaves `GET OUTPUT` claiming ON.
 
+#### Rev-D loaded dropout diagnosis (Part E, 2026-12-10)
+
+Image: current `phil-cia-project-status-reset` at `87a83c7`, which includes
+`be20011`; `pio run -e f405rg` passed and ST-Link upload reported
+`Verified OK`. The pre-flash 1 MiB backup is outside the repository; SHA-256
+`D47BC9EDBC0EE8AD350F058597966841B3632767DDC705E7963C006C46EA48CB`.
+The full console/build/ST-Link transcript is also outside the repository.
+
+Boot log lines were not captured over USB CDC because the F405 printed about
+150 ms after reset, before Windows reattached COM4. This is enumeration
+timing, not a fault. State was verified by read-back: `GET OUTPUT` reported
+CH1=OFF/CH2=OFF, `QSTATE` reported `p0=0x00 c0=0xC0` with all Q bits 0,
+`INTDIAG` reported `INT=HIGH int_p0=3F int_p1=FF`, and `FAULTDIAG` reported
+`sample=OK P0.6=HIGH P0.7=HIGH INT_before=HIGH INT_after=HIGH`. J18.4 measured
+3.28 V to GND.
+
+Part E was meter-only; no scope was available on J7.3/J7.4.
+
+| Step | Action/command | Reply | QSTATE | J3 / J7.4 / J7.3 / J7.2 V | CH meter V | INA V/I | Supply current / CC | Result |
+|---|---|---|---|---|---|---|---|---|
+| E1 | Set supply to 12.0 V; current limit adjusted above the requested 1.2 A setting | no command | `0x00` / `c0=0xC0` from Step C | not measured | outputs OFF | not read | limit reported 1.285 A; idle 211 mA; CC OFF | PASS for limit-margin test |
+| E2 | No load; `CMD:OUTPUT CH1 ON`, `QSTATE`, `INANOW`, then STOP ALL | ACK/EVT ON; expected gate bit; STOP ACK/EVT OFF | ON `0x02` / `c0=0xC0`; after STOP `0x00` / `c0=0xC0` | J3 not recorded; J7.4 11.95; J7.3 3.28; J7.2 not recorded | CH1 not reported in this pass; prior console state ON | 5 V CH1 5.048 V / 1.40 mA; input 11.248 V / 153.33 mA | 217 mA; CC OFF | PASS |
+| E3 / D1-equivalent | 10 ohm on CH1; `CMD:OUTPUT CH1 ON`, `QSTATE`, `INANOW`, then STOP ALL | ACK/EVT ON; expected gate bit; STOP ACK/EVT OFF | ON `0x02` / `c0=0xC0`; after STOP `0x00` / `c0=0xC0` | J3 11.99; J7.4 11.95; J7.3 3.28; J7.2 not required because rails held | CH1 5.00099 V; CH2 not reported during ON; both 0 V after STOP | 5 V CH1 5.032 V / 64.40 mA; input 10.400 V / 386.67 mA | 480 mA; CC OFF throughout | VOLTAGE PASS; INA current criterion FAIL |
+| E4 | `CMD:STOP ALL` | `ACK:STOP ALL`, `EVT:OUTPUT OFF` | `0x00` / `c0=0xC0` | not remeasured | CH1 0 V; CH2 0 V | not read | not reported after STOP | PASS |
+| D1 | E3 above used the 10 ohm CH1 D1 condition; operator declined a redundant second CH1 run | ACK/EVT ON and stable gate state | `0x02` / `c0=0xC0` | as E3 | CH1 5.00099 V, inside 4.75-5.25 V | 64.40 mA is far outside 10% of V/R (`about 0.500 A`) | 480 mA; CC OFF | RAIL PASS; FORMAL INA FAIL |
+| D2 | 10 ohm on CH2; `CMD:OUTPUT CH2 ON`, `QSTATE`, `INANOW`, then STOP ALL | ACK/EVT ON; STOP ACK/EVT OFF | ON `0x08` / `c0=0xC0`; after STOP `0x00` / `c0=0xC0` | J3 11.95; J7.4 11.95; J7.3 3.287; J7.2 not measured because rails held | CH2 3.3082 V; CH1 0 V | 3V3 CH1 3.320 V / 44.80 mA; input 10.872 V / 311.11 mA | 336 mA; CC OFF | RAIL PASS; FORMAL INA FAIL |
+
+Proven from this run: with the current limit increased to 1.285 A, the HAT
+and both loaded rails remained running; CH1 held 5.00099 V at a 480 mA
+supply load, CH2 held 3.3082 V at a 336 mA supply load, J7.4 held essentially
+steady, J7.3 stayed at about 3.28 V, and J3 was 11.95-11.99 V. AW9523 state
+remained `c0=0xC0` during both ON tests. The original approximately 300 mA
+limit could not support the approximately 480 mA CH1 loaded case, so the
+current-limit suspect is strongly supported as the cause of the earlier
+dropout. RT1 is not supported as the cause at this load because E3 showed
+only about 0.04 V from J3 to J7.4. The +3.3V_Boot/HAT path is also not
+supported as the initiating cause because J7.3 held 3.28 V in E3. These are
+meter-only conclusions; no transient scope trace proves inrush behavior.
+
+The console's INA current values do not match the bench supply/load-current
+scale: CH1 reported 64.40 mA while the supply increased to 480 mA and CH2
+reported 44.80 mA while the supply was 336 mA. Therefore D1 and D2 pass the
+voltage/running criterion but do not pass the documented INA-current accuracy
+criterion. Outputs were left OFF after D2.
+
 Reproducible isolated LED, USB, I2C, and UDI test projects are under
 `stm32-bluepill-bringup/revd_*_test_project/`; the UDI diagnostic was the last
 image flashed. The earlier I2C image sends AHT20 measurement commands and may
