@@ -583,11 +583,16 @@ float inaShuntMillivolts(uint16_t raw) {
   return static_cast<float>(signed_value) * 0.04f;
 }
 
+// Design shunts (Rev-C regulator netlist, operator-confirmed installed values):
+// channel 1 = HIGH range R7/R37 20 mOhm, channel 2 = LOW range R19/R45 200 mOhm.
+// The 0x41 channel-3 incoming monitor keeps its earlier empirical 18 mOhm (R64 is
+// 10 mOhm by design). Board copper between shunt and INA sense pins adds a few
+// mOhm; correct that with per-rail CALSET current gain, not here.
 float inaShuntOhmsFor(uint8_t address, int channel_index) {
   if (address == INA3221_ADDR_3V3 && channel_index == 2) {
     return 0.018f;
   }
-  return 0.200f;
+  return channel_index == 0 ? 0.020f : 0.200f;
 }
 
 bool initIna3221(uint8_t address) {

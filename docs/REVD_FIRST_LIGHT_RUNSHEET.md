@@ -167,6 +167,29 @@ Firmware from `be20011` on: if the AW9523 resets, the firmware logs
 confirmed OFF and sends `EVT:OUTPUT OFF`. `GET OUTPUT` therefore no longer
 reports a channel ON that the reset dropped. Reflash before Part E.
 
+## Part F — Current reading fix and calibration (after Part E)
+
+Part E proved both rails hold under 10 Ω, but INA current read about 7.5× low.
+Cause: the firmware divided the HIGH-range shunt voltage by 200 mΩ, while
+R7/R37 are 20 mΩ (10× error, documented in `CALIBRATION_WORKFLOW_2026-09-23.md`).
+The firmware now uses 20 mΩ. The remaining ~30% over-read matches about
+5–7 mΩ of extra copper resistance in the sense path, which the per-rail
+`CALSET` current gain absorbs. Expected gains are roughly 0.70–0.78.
+
+Setup: supply 12.0 V, limit ≥1.2 A, ammeter **in series** with the 10 Ω load.
+`CALSET` writes flash immediately.
+
+| Step | Action | Record |
+|---|---|---|
+| F1 | Flash build with the 20 mΩ fix; `BOOTLOG` boot lines; `CALSHOW` | cal lines (expect ig=1.00000, ioff=0.00) |
+| F2 | CH1 10 Ω + series ammeter; `CMD:OUTPUT CH1 ON`; `INANOW` | ammeter A, INA CH1 mA |
+| F3 | `CMD:STOP ALL`. `ig5 = ammeter_mA / INA_mA`. `CALSET 5V 1 0 <ig5> 0` | CALSHOW line |
+| F4 | `CMD:OUTPUT CH1 ON`; `INANOW` | INA within ±5% of ammeter → PASS; then STOP ALL |
+| F5–F7 | Repeat F2–F4 for CH2 with `CALSET 3V3 1 0 <ig3> 0` | as above |
+
+If the raw INA reading in F2 is not about 25–35% above the ammeter, stop:
+the copper-resistance explanation does not fit, so do not calibrate.
+
 ## Record
 
 Add a row per step to the F405 bench record in
