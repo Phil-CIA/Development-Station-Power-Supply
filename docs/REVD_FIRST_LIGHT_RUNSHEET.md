@@ -81,10 +81,16 @@ Record: J18.4 V, U5.22 V, `FAULTDIAG` line, `INTDIAG` line.
 
 1. Back up internal flash with ST-Link (as before), then
    `pio run -e f405rg -t upload` from `stm32-bluepill-bringup`.
-2. Open the USB CDC console at 115200. Expect `output: boot CH1=OFF CH2=OFF`.
-   If it says `boot OFF not confirmed`, stop.
-3. With the regulator INT wire reconnected, expect the boot line
-   `aw95xx boot: int_en p0=0x3F p1=0xFF OK INT=HIGH`, and J18.4 ≈ 3.3 V on the
+2. Open the USB CDC console at 115200. The F405 prints its boot log about
+   150 ms after reset, before Windows re-attaches the COM port, so the lines are
+   normally missed live. Send `BOOTLOG`: it replays the exact setup() output,
+   captured in RAM at boot, as `bootlog| ...` lines between `bootlog: begin`
+   and `bootlog: end`. Expect `bootlog| output: boot CH1=OFF CH2=OFF`.
+   If it says `boot OFF not confirmed` or `bootlog: end (TRUNCATED)` hides the
+   line, stop. Read-back commands (`GET OUTPUT`, `QSTATE`) do not substitute
+   for the boot line.
+3. With the regulator INT wire reconnected, expect the boot line (from
+   `BOOTLOG`) `aw95xx boot: int_en p0=0x3F p1=0xFF OK INT=HIGH`, and J18.4 ≈ 3.3 V on the
    meter. If INT is still LOW, note it under #126 and continue; channel ON
    does not depend on INT.
 

@@ -294,8 +294,45 @@ void onAw9523Interrupt();
 bool serviceAw9523FaultPath(bool force = false);
 bool sampleFaultSumFromAw9523();
 
+#if defined(FIRMWARE_BOARD_F405RG)
+// USB CDC re-enumerates after reset, so the host misses setup() output. Keep a
+// verbatim copy for BOOTLOG to replay; capture stops when setup() returns.
+static char g_boot_log[4096] = {};
+static size_t g_boot_log_len = 0;
+static bool g_boot_log_capturing = true;
+static bool g_boot_log_truncated = false;
+
+void bootLogAppend(const char* msg) {
+  if (!g_boot_log_capturing) return;
+  const size_t n = strlen(msg);
+  if (g_boot_log_len + n + 1 >= sizeof(g_boot_log)) {
+    g_boot_log_truncated = true;
+    return;
+  }
+  memcpy(g_boot_log + g_boot_log_len, msg, n);
+  g_boot_log_len += n;
+  g_boot_log[g_boot_log_len++] = '\n';
+}
+
+void replayBootLog() {
+  void logConsole(const char* msg);
+  logConsole("bootlog: begin (verbatim setup() output captured at boot)");
+  size_t start = 0;
+  for (size_t i = 0; i < g_boot_log_len; ++i) {
+    if (g_boot_log[i] == '\n') {
+      Serial.print("bootlog| ");
+      Serial.write(reinterpret_cast<const uint8_t*>(g_boot_log + start), i - start);
+      Serial.println();
+      start = i + 1;
+    }
+  }
+  logConsole(g_boot_log_truncated ? "bootlog: end (TRUNCATED)" : "bootlog: end");
+}
+#endif
+
 void logConsole(const char* msg) {
 #if defined(FIRMWARE_BOARD_F405RG)
+  bootLogAppend(msg);
   Serial.println(msg);
 #endif
   SerialConsole.println(msg);
@@ -469,6 +506,9 @@ uint32_t crc32(const uint8_t* data, size_t len) {
 
 void printCommandHelp() {
   logConsole("cmd core: HELP DIAG D9ON D9OFF CALSHOW CFGSHOW CALSET CFGSAVE CFGLOAD CFGRESET CFGERASE");
+#if defined(FIRMWARE_BOARD_F405RG)
+  logConsole("cmd usb: BOOTLOG (replay setup() output missed during USB enumeration)");
+#endif
 #if STM32_ENABLE_BRINGUP_BENCH_COMMANDS
   logConsole("cmd bench: FTEST AHTNOW AHTRESET SRTEST D9FLASH HBON HBOFF Q1/2/3/4/5/9ON/OFF Q39ON/OFF Q612ON/OFF QSTATE QSEQ INAPROBE INANOW INARAILS INADIAG AWPROBE AWMODE AWHB AWP10ON AWP10OFF Q9DIAG FAULTDIAG INTDIAG");
 #endif
@@ -1179,6 +1219,13 @@ void handleCommand(const String& cmd_in) {
     printCommandHelp();
     return;
   }
+
+#if defined(FIRMWARE_BOARD_F405RG)
+  if (cmd == "BOOTLOG") {
+    replayBootLog();
+    return;
+  }
+#endif
 
   // Output commands use the same contract as the CrowPanel link (replies go to the console).
   if (cmd.startsWith("CMD:")) {
@@ -2974,6 +3021,9 @@ void setup() {
     logConsole("ina: incoming rail sample HOLD");
   }
   logHealthSummary();
+#if defined(FIRMWARE_BOARD_F405RG)
+  g_boot_log_capturing = false;
+#endif
 }
 
 void loop() {
