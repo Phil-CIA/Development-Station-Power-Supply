@@ -121,6 +121,43 @@ Raise the supply limit to about 1 A. One channel at a time, then STOP ALL.
 | D1 | CH1, 10 Ω (≈0.5 A, 2.5 W) | meter V in 4.75–5.25 V; INA current within ~10% of V/R |
 | D2 | CH2, 10 Ω (≈0.33 A, 1.1 W) | meter V in 3.135–3.465 V; INA current within ~10% of V/R |
 
+## Part E — Loaded dropout diagnosis (after D1 failed, 2026-12-10)
+
+D1 failed: with 10 Ω on CH1 the controller dropped out. Right after the ACK,
+`QSTATE` showed `c0=0x00`, meaning the regulator AW9523 itself had reset
+(firmware policy is `c0=0xC0`). It runs on +3.3V Boot, so that rail dipped.
+
+Power path (regulator Rev-C netlist): J3 → F1 → **RT1 (5 Ω cold NTC)** →
++12V → three LM2596 bucks (U2 CH1, U4 CH2, U8 +5V_Boot). +3.3V Boot is made
+on the HAT from +5V_Boot and returned over J7.3. CH1 load current does not
+flow through the boot rails, so a CH1 load can only drag +3.3V Boot down
+through the shared +12V input. Suspects, most likely first:
+
+1. Bench supply current limit still near Part C's ~300 mA, so the supply
+   drops into CC and 12 V collapses.
+2. Drop across the cold 5 Ω NTC RT1 (≈2.5 V at 0.5 A input) plus the load
+   step and output-capacitor inrush.
+
+Steps (outputs OFF before each change; meter or scope on +12V at J7.4):
+
+| Step | Action | Record |
+|---|---|---|
+| E1 | Set supply limit to **1.2 A** at 12.0 V. Confirm CC indicator is off. | Limit, idle current |
+| E2 | No load. `CMD:OUTPUT CH1 ON`. | J7.4 V, J7.3 (+3.3V Boot) V, supply current |
+| E3 | `CMD:STOP ALL`, connect 10 Ω, then `CMD:OUTPUT CH1 ON`. Watch the supply CC light. | CC yes/no, J7.4 V, J7.3 V, J3 V (before RT1), CH1 meter V, `QSTATE`, `INANOW` |
+| E4 | `CMD:STOP ALL`. | All 0 V |
+
+- If E3 passes: limit was the cause. Rerun D1, then D2.
+- If E3 fails and J3 ≫ J7.4: RT1 drop. Note it under #126; bypass or replace
+  RT1 is a hardware decision.
+- If E3 fails with J7.4 steady but J7.3 collapsing: the HAT 3.3 V regulator
+  or the +5V_Boot path is the issue. Measure J7.2 (+5V_Boot) during the step.
+
+Firmware after `e9620ad`: if the AW9523 resets, the firmware logs
+`aw95xx: reset detected ...`, re-initialises it, forces both channels to a
+confirmed OFF and sends `EVT:OUTPUT OFF`. `GET OUTPUT` therefore no longer
+reports a channel ON that the reset dropped. Reflash before Part E.
+
 ## Record
 
 Add a row per step to the F405 bench record in

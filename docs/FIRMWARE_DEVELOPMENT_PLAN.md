@@ -167,6 +167,17 @@ unavailable. This operator observation shifts the likely failure class toward
 a +3.3V_Boot collapse/MCU reset, but no rail-voltage trace or direct meter
 reading was captured to prove the cause.
 
+Follow-up analysis: D1's `c0=0x00` immediately after the ACK shows the
+regulator AW9523 itself reset; it is powered from +3.3V Boot. In the
+regulator netlist, CH1, CH2 and +5V_Boot are separate LM2596 bucks sharing one
++12V input behind F1 and RT1 (5 Ω cold NTC). +3.3V Boot comes from the HAT,
+derived from +5V_Boot. A CH1 load can therefore only collapse +3.3V Boot
+through the shared 12 V input: the bench-supply current limit or the RT1 drop
+are the leading suspects. Diagnosis steps are in
+`docs/REVD_FIRST_LIGHT_RUNSHEET.md` Part E. The firmware now detects an AW
+reset, re-initialises it and forces both channels to a confirmed OFF, so a
+reset no longer leaves `GET OUTPUT` claiming ON.
+
 Reproducible isolated LED, USB, I2C, and UDI test projects are under
 `stm32-bluepill-bringup/revd_*_test_project/`; the UDI diagnostic was the last
 image flashed. The earlier I2C image sends AHT20 measurement commands and may

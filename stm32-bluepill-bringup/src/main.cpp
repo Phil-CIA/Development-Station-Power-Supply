@@ -2168,8 +2168,10 @@ bool aw95xxApplyInterruptConfig() {
          i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INPUT_P1, p1_in);
 }
 
-// An AW reset restores the all-enabled interrupt defaults. Detect that by
-// reading the enable registers back and reapply the policy when they differ.
+// An AW reset (e.g. a +3.3V Boot brown-out) restores the all-enabled interrupt
+// defaults and default port config, silently dropping any channel that was ON.
+// Detect it by reading the enable registers back; then redo AW init and force
+// both channels to a confirmed OFF so the reported state stays truthful.
 void aw95xxCheckInterruptConfig() {
   uint8_t en_p0 = 0;
   uint8_t en_p1 = 0;
@@ -2180,15 +2182,22 @@ void aw95xxCheckInterruptConfig() {
   if (en_p0 == AW95XX_INT_EN_P0_POLICY && en_p1 == AW95XX_INT_EN_P1_POLICY) {
     return;
   }
-  const bool ok = aw95xxApplyInterruptConfig();
-  char msg[96];
+  char msg[112];
   snprintf(msg,
            sizeof(msg),
-           "aw95xx: int_en was p0=0x%02X p1=0x%02X (reset?), restore %s",
+           "aw95xx: reset detected (int_en p0=0x%02X p1=0x%02X); re-init, outputs OFF",
            static_cast<unsigned>(en_p0),
-           static_cast<unsigned>(en_p1),
-           ok ? "OK" : "FAIL");
+           static_cast<unsigned>(en_p1));
   logConsole(msg);
+  g_channel_state[0] = control_policy::ChannelState::Unknown;
+  g_channel_state[1] = control_policy::ChannelState::Unknown;
+  g_d9_on = false;
+  aw95xxBootInit();
+  if (stopAllOutputs()) {
+    sendUdiEvt("OUTPUT OFF");
+  } else {
+    logConsole("aw95xx: post-reset OFF not confirmed; state UNKNOWN");
+  }
 }
 
 const char* awBootStateString() {
