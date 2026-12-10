@@ -223,6 +223,31 @@ reported 44.80 mA while the supply was 336 mA. Therefore D1 and D2 pass the
 voltage/running criterion but do not pass the documented INA-current accuracy
 criterion. Outputs were left OFF after D2.
 
+#### Rev-D current calibration (Part F, 2026-12-10)
+
+Image: `f405rg` at `b94a68b`; build and ST-Link upload passed. The 1 MiB
+pre-flash backup is outside the repository, SHA-256
+`DE22098C5471B84512A35F9D30270AE2293C9E2913A575D4AB23EDECFBC77907`.
+The full console/build/ST-Link transcript is outside the repository.
+
+F1 `BOOTLOG` contained both required lines and reported the initial 5 V and
+3V3 gains as `ig=1.00000 ioff_mA=0.00`. `CALSHOW` confirmed those values.
+
+| Step | Command/action | INA mA | Ammeter mA | Ratio / CALSET | CALSHOW / reply | Result |
+|---|---|---:|---:|---|---|---|
+| F1 | `BOOTLOG`, `CALSHOW` | not applicable | not applicable | not applicable | 5 V and 3V3: `ig=1.00000 ioff_mA=0.00` | PASS |
+| F2 | 10 ohm CH1 + series ammeter; `CMD:OUTPUT CH1 ON`; `INANOW`; `INARAILS` | 560.00 | 458 | `560 / 458 = 1.22271` | `ACK/EVT OUTPUT CH1 ON`; INA 5.032 V | FAIL ratio gate: below 1.25 |
+| Safety after F2 | `CMD:STOP ALL`, `QSTATE`, `CMD:GET OUTPUT` | not read | not reported | no `CALSET` sent | STOP `ERR:... write fail CH1=UNKNOWN CH2=UNKNOWN`; QSTATE P0 readback unavailable; GET reports both UNKNOWN | FAIL; operator physically turned supply off |
+| F3–F7 | not attempted after F2 ratio failure | — | — | no `CALSET` | not read | NOT RUN |
+
+No current calibration was applied. The initial gain values remain
+unmodified in the documented firmware state, but the run ended with AW9523
+P0 readback unavailable and software output state UNKNOWN, followed by the
+operator physically turning the bench supply off.
+
+The 0x41 CH3 incoming monitor remains outside the CALSET 5V/3V3 paths and
+still uses its 18 mOhm shunt value.
+
 Reproducible isolated LED, USB, I2C, and UDI test projects are under
 `stm32-bluepill-bringup/revd_*_test_project/`; the UDI diagnostic was the last
 image flashed. The earlier I2C image sends AHT20 measurement commands and may
