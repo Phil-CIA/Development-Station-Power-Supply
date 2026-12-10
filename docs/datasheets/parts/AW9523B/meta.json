@@ -1,0 +1,21 @@
+{
+  "part": "AW9523B",
+  "title": "AW9523B 16 multi-function LED driver and GPIO controller",
+  "manufacturer": "AWINIC",
+  "tags": [
+    "gpio",
+    "interrupt"
+  ],
+  "used_in": [
+    "dsp-regulator"
+  ],
+  "documents": [
+    {
+      "file": "AW9523B.pdf",
+      "url": "https://cdn-shop.adafruit.com/product-files/4886/AW9523+English+Datasheet.pdf",
+      "type": "datasheet",
+      "sha256": "078b88ccb91a11e11eead9cf75855115cac5de6e2dab29f445106d36b2300c3b",
+      "added": "2026-12-10"
+    }
+  ]
+}

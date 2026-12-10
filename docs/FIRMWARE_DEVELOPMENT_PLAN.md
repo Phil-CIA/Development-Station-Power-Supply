@@ -268,10 +268,12 @@ The unmodified `pollUdiCommands`/`handleUdiCommandLine` path consumed the bytes
 
 Open items before later PRs:
 
-- The repo's Rev-C regulator schematic routes AW9523 `~INT` only to R43
-  (10 kΩ pull-up); its J6 carries SDA/SCL/GND. Confirm whether the fitted
-  regulator board brings INT to the HAT's J18 pin 4. Without it, PB14 idles
-  high and fault changes are sampled only once at boot.
+- The operator reports a four-wire ribbon from regulator J6 to HAT J18, with
+  pin 4 on each carrying INT. The repo's current Rev-C schematic instead shows
+  a three-pin J6 and routes AW9523 `~INT` only to R43 (10 kΩ pull-up). Treat
+  the reported assembly and the conflicting design source separately; neither
+  establishes actual interrupt delivery. Without delivery, PB14 can idle high
+  and fault changes can remain unsampled.
 - AW9523 P1.0 drives a yellow indicator LED only (D15 in the repo schematic,
   called D9 in bench docs). CH2 is P0.5 → Q9 → U4 `~ON/OFF`. Per #128, CH2
   control must not call `setD9PathEnabled`; the indicator needs its own owner
@@ -281,6 +283,100 @@ Open items before later PRs:
   persisting `d9_path_enabled`.
 - PB12 (WS2812B DIN) is left at its reset state (floating input); decide
   whether to hold it low or drive D12/D13 deliberately.
+
+#### Fault observation source reconciliation (2026-12-09)
+
+Channel ON implementation remains on hold. A fresh KiCad 10.0.6 netlist export
+of the committed regulator Rev-C schematic and inspection of both PCB sources
+show the following; these are design-source observations, not measurements of
+the assembled hardware. On 2026-12-10 the operator reported a four-wire ribbon
+between regulator J6 and HAT J18, with pin 4 of each used for INT. This is the
+reported physical setup, not an assertion that the current sources match it or
+that interrupt delivery has been verified.
+
+| Endpoint | Current schematic and PCB source |
+|---|---|
+| Regulator U5 `~INT` | U5.22 and R43.1 share `Net-(U5-~{INT})`; R43.2 is on `+3.3V Boot`. J6 is a three-pin connector: SDA, SCL, GND. No INT connector pin is present. |
+| Rev-D `My_Edits` HAT | J18 has SDA, SCL, GND on pins 1-3; J18.4 `AW9523_INT` connects logically to U1.35/PB14. The PCB contains tracks on that net; this is not physical continuity proof. |
+| Regulator fault inputs | The schematic connects the INA3221 warning and critical outputs to U5 P0.6 and P0.7 respectively. The PCB pad nets agree, but the current PCB is incompletely routed. |
+
+The checked-in regulator `.net` is an older 2026-10-07 export: unlike the
+current schematic, it includes J6.4 on `AW9523_INT`. It must not be used as
+evidence of the current connector. A fresh DRC on the current regulator PCB
+reports U5.22 to R43.1 unconnected, R43.2 to the 3.3 V net unconnected, and
+missing connections between the INA3221 alerts and U5.12/U5.13. It reports 470
+unconnected items overall. The current HAT PCB DRC reports 104 unconnected
+items overall; this does not establish either board's physical assembly or
+inter-board wiring.
+
+The firmware samples the AW9523 at boot and on the interrupt path, so a
+disconnected INT can leave an old CLEAR sample valid indefinitely. Polling
+P0.6/P0.7 over the existing I2C bus could observe sustained levels without INT,
+but a successful read or an idle CLEAR cannot prove the alert wiring, pull-up,
+INA alert configuration or transient detection. The main loop includes
+blocking serial reads and diagnostic delays, so it currently supplies no
+bounded polling response. A usable polling interlock needs a justified maximum
+observation interval and fault-pulse/latching behavior, explicit failed/stale
+read and trip response including output-off write failures, and end-to-end
+validation. No polling-based authorization or channel ON behavior is added by
+this investigation. Existing bench-only direct gate commands remain unsafe for
+unapproved use; an ACK is not evidence of rail state.
+
+The operator does not want continuity probing. A pragmatic next observation,
+only after approval and with outputs held off, is to capture existing CrowPanel
+console `RX` and `UDI_STATUS` without changing firmware or sending output
+commands. `RX` reports frame age, errors and protection flags; `UDI_STATUS`
+shows event count and last event. An observed `FAULT CLEAR` or clear flags
+reflects the last successful sample, not proof of present input levels, INT
+delivery or alert operation. The binary frame has no fault-availability bit.
+The existing STM32 `QSTATE` reads AW output and configuration registers, not
+the fault inputs; `AWPROBE` checks address ACK only. Neither verifies INT.
+`GET STATE` reports the cached fault summary as `F=OK`, `TRIP` or `NA`, but the
+CrowPanel console does not expose a raw `GET STATE` command. Do not use
+`AWMODE` as a read-only check: it writes configuration.
+
+The source now also provides the full-bench STM32 console command `FAULTDIAG`.
+It performs a fresh AW P0 read via the existing fault service, reports read
+success or failure, P0.6/P0.7, INT before/after, and the last shared event.
+Reading P0 acknowledges its interrupt (AW9523B datasheet p. 11); the command
+can update the cached fault summary and emit a normal event, but does not write
+AW output/configuration registers. The sample does not verify input mode or
+physical wiring. An idle reading does not demonstrate a fault transition or
+INT delivery. A transient that ends before the sample may be acknowledged
+without being seen.
+
+No fault injection, hardware modification, flash, reset or output command is
+authorized by this source review. Record any naturally occurring fault events
+and timestamps without inducing them. Idle-only observations cannot establish
+assert/clear behavior, fault-input wiring or response time; an approved
+end-to-end observation method remains outstanding. Keep channel ON held until
+the chosen observation mechanism and its response are validated.
+
+#### Fault diagnostic bench observation (2026-12-10)
+
+With the operator's approval and reported outputs off and loads disconnected,
+the F405 diagnostic image at `b556b75` was programmed and verified via
+ST-Link, then reset. The image was 67,212 bytes, SHA-256
+`BC4D8C572DF18CCBCD266C599AA5A935E3557DB36C36250B4DD0BBE276C33EC5`.
+Two fresh 1 MiB internal-flash backups matched, SHA-256
+`58EC58BEB4BCA506094EA5E9A68A5FF22B5759424C38B5C203E9ADF3B196297A`;
+their first 66,876 bytes matched the previously recorded #137 image hash.
+The backups are in the fault-diagnostic session's `files` directory. Restore
+was not tested; these are not backups of external flash.
+
+On the F405 USB console, `FAULTDIAG` returned `sample=OK`, P0.6 and P0.7
+HIGH, `INT_before=LOW`, `INT_after=LOW`, and `last_evt=CLEAR`, including on
+two repeated reads. `QSTATE` returned `p0=0x00 c0=0xC0` with Q1/Q2/Q3/Q4/Q5/Q9
+all zero. This confirms register readback, not measured output voltages or
+working fault transitions. Each diagnostic P0 read acknowledges its interrupt;
+the persistent LOW at PB14 does not by itself identify why it is low.
+
+Source inspection also found that `Adafruit_AW9523::begin()` disables all
+GPIO interrupts, and the application does not subsequently enable the P0.6
+or P0.7 interrupts. The live interrupt-enable registers were not read back.
+This is a distinct firmware issue to address before relying on interrupt
+delivery; it does not explain the observed PB14 LOW on its own. No fault was
+injected or output ON command sent, and channel ON remains held.
 
 #### Software OUTPUT OFF restored (2026-12-08 09:17)
 

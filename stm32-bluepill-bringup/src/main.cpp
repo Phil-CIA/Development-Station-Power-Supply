@@ -6,6 +6,7 @@
 
 #include "aw_p10_heartbeat.h"
 #include "control_policy.h"
+#include "fault_diagnostic.h"
 #include "telemetry_encode.h"
 
 #if defined(FIRMWARE_BOARD_F405RG)
@@ -284,7 +285,7 @@ bool is3v3PathStateKnown();
 bool hasShiftRegisterLatchPin();
 bool isFaultCriticalActive();
 void onAw9523Interrupt();
-void serviceAw9523FaultPath();
+bool serviceAw9523FaultPath(bool force = false);
 bool sampleFaultSumFromAw9523();
 
 void logConsole(const char* msg) {
@@ -463,7 +464,7 @@ uint32_t crc32(const uint8_t* data, size_t len) {
 void printCommandHelp() {
   logConsole("cmd core: HELP DIAG D9ON D9OFF CALSHOW CFGSHOW CALSET CFGSAVE CFGLOAD CFGRESET CFGERASE");
 #if STM32_ENABLE_BRINGUP_BENCH_COMMANDS
-  logConsole("cmd bench: FTEST AHTNOW AHTRESET SRTEST D9FLASH HBON HBOFF Q1/2/3/4/5/9ON/OFF Q39ON/OFF Q612ON/OFF QSTATE QSEQ INAPROBE INANOW INARAILS INADIAG AWPROBE AWMODE AWHB AWP10ON AWP10OFF Q9DIAG");
+  logConsole("cmd bench: FTEST AHTNOW AHTRESET SRTEST D9FLASH HBON HBOFF Q1/2/3/4/5/9ON/OFF Q39ON/OFF Q612ON/OFF QSTATE QSEQ INAPROBE INANOW INARAILS INADIAG AWPROBE AWMODE AWHB AWP10ON AWP10OFF Q9DIAG FAULTDIAG");
 #endif
   logConsole("udi: CMD:OUTPUT ON|OFF ; CMD:GET OUTPUT|STATE|CFGREC|ILIM CH1|CH2 ; CMD:ILIM CH1|CH2 <mA>");
 }
@@ -475,7 +476,7 @@ bool isBenchOnlyCommandName(const String& cmd) {
          cmd == "Q9ON" || cmd == "Q9OFF" || cmd == "Q39ON" || cmd == "Q39OFF" || cmd == "Q612ON" ||
          cmd == "Q612OFF" || cmd == "QSTATE" || cmd == "QSEQ" || cmd == "INAPROBE" || cmd == "INANOW" ||
          cmd == "INARAILS" || cmd == "INADIAG" || cmd == "AWPROBE" || cmd == "AWMODE" || cmd == "AWHB" ||
-         cmd == "AWP10ON" || cmd == "AWP10OFF" || cmd == "Q9DIAG";
+         cmd == "AWP10ON" || cmd == "AWP10OFF" || cmd == "Q9DIAG" || cmd == "FAULTDIAG";
 }
 
 bool i2cPing(uint8_t address) {
@@ -1274,6 +1275,18 @@ void handleCommand(const String& cmd_in) {
   }
 
 #if STM32_ENABLE_BRINGUP_BENCH_COMMANDS
+  if (cmd == "FAULTDIAG") {
+    const bool int_before_high = digitalRead(PIN_AW9523_INT) == HIGH;
+    const bool valid = serviceAw9523FaultPath(true);
+    const bool int_after_high = digitalRead(PIN_AW9523_INT) == HIGH;
+    char msg[128];
+    fault_diagnostic::format(msg, sizeof(msg), valid, g_fault_input_snapshot,
+                             int_before_high, int_after_high,
+                             g_fault_evt_valid, g_fault_evt_active);
+    logConsole(msg);
+    return;
+  }
+
   if (cmd == "HBON") {
     g_hb_print_enabled = true;
     logConsole("hb: periodic serial output ENABLED");
@@ -2686,15 +2699,15 @@ bool sampleFaultSumFromAw9523() {
   return true;
 }
 
-void serviceAw9523FaultPath() {
-  if (!g_aw_int_pending && digitalRead(PIN_AW9523_INT) == HIGH) {
-    return;
+bool serviceAw9523FaultPath(bool force) {
+  if (!force && !g_aw_int_pending && digitalRead(PIN_AW9523_INT) == HIGH) {
+    return false;
   }
 
   g_aw_int_pending = false;
   if (!sampleFaultSumFromAw9523()) {
     g_fault_sum_valid = false;
-    return;
+    return false;
   }
 
   if (!g_fault_evt_valid || (g_fault_evt_active != g_fault_sum_active)) {
@@ -2702,6 +2715,7 @@ void serviceAw9523FaultPath() {
     g_fault_evt_valid = true;
     g_fault_evt_active = g_fault_sum_active;
   }
+  return true;
 }
 
 bool isFaultCriticalActive() {
