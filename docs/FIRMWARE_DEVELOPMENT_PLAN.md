@@ -245,7 +245,9 @@ F1 `BOOTLOG` contained both required lines and reported the initial 5 V and
 | F4 first check | `CMD:OUTPUT CH1 ON`, `INANOW`, then STOP ALL | 620.00 raw | 458 | raw-to-ammeter difference 35.37% | ACK/EVT ON; old `INANOW` showed no telemetry-calibrated line; STOP ACK/OFF | SUPERSEDED: raw line checked by mistake |
 | F4 continuation recheck | `c2dbb0f`: CH1 10 ohm; ON, `INANOW`, then STOP ALL | raw 622.00; calibrated 461.49 | 460 | calibrated difference `0.324%` | `ina cal 5V: 461.49mA (telemetry)`; final QSTATE `0x00 c0=0xC0` | PASS |
 | F5 continuation | Move 10 ohm + series ammeter to CH2; `CMD:OUTPUT CH2 ON`, `INANOW` | raw 430.00; calibrated 430.00 with `ig3=1.00000` | 306 | `430 / 306 = 1.40523` | ACK/EVT ON; CH2 3.320 V; then STOP ACK/OFF | FAIL ratio gate: above 1.40 |
-| F6–F7 | not attempted after F5 ratio failure | — | — | no 3V3 `CALSET` | `ig3=1.00000` remains; final GET reports both OFF | NOT RUN |
+| F5 CH2-approved re-run | Operator approved a CH2-only rerun limit of 1.25-1.55; 10 ohm + series ammeter on CH2; `CMD:OUTPUT CH2 ON`, `INANOW`, STOP ALL | raw 432.00; calibrated 432.00 with `ig3=1.00000` | 305 | `432 / 305 = 1.41639` | ACK/EVT ON; CH2 3.301 V; supply 0.331 A; CC OFF; STOP ACK/OFF | PASS under operator-approved limit |
+| F6 continuation | `CALSET 3V3 1 0 0.70602 0`, `CALSHOW` | 432.00 raw | 305 | `ig3 = 305 / 432 = 0.70602` | 3V3 `ig=0.70602`; 5 V `ig=0.74194` preserved | PASS write/readback |
+| F7 continuation | `CMD:OUTPUT CH2 ON`, `INANOW`, then STOP ALL and GET OUTPUT | raw 430.00; calibrated 303.59 | 0.306 A (306 mA) | calibrated difference `0.787%` | `ina cal 3V3: 303.59mA`; CH2 3.3086 V; STOP ACK/OFF; GET `CH1=OFF CH2=OFF` | PASS |
 
 The first attempt was stopped without calibration because its raw ratio was
 below the documented gate. On the clean retry, F2 passed at 1.34783 and
@@ -257,7 +259,12 @@ At `c2dbb0f`, `ina cal 5V` reported 461.49 mA against a 460 mA ammeter
 reading, so F4 passes. The CH2 raw ratio was 430/306 = 1.40523, above the
 1.40 gate, so F6/F7 were stopped without a 3V3 `CALSET`; `ig3` remains
 1.00000. The F5 bench-supply current was reported as 0.333 A and CC was
-OFF. No firmware was edited during the bench run.
+OFF. The operator then approved a CH2-only rerun limit of 1.25-1.55 without
+changing or relabeling that earlier FAIL. Under that approved limit, F5
+re-ran at 432/305 = 1.41639 and passed; `ig3=0.70602` was written and read
+back without changing `ig5=0.74194`. F7 passed with 303.59 mA calibrated
+telemetry against a 306 mA series ammeter reading. Final GET OUTPUT reported
+both channels OFF. No firmware was edited during the bench run.
 
 The 0x41 CH3 incoming monitor remains outside the CALSET 5V/3V3 paths and
 still uses its 18 mOhm shunt value.
