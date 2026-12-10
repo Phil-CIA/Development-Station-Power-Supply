@@ -50,6 +50,8 @@ static const uint8_t AW95XX_REG_INPUT_P1 = 0x01;
 // Interrupt enable registers: 0 = enabled (AW9523B datasheet p. 18).
 static const uint8_t AW95XX_REG_INT_EN_P0 = 0x06;
 static const uint8_t AW95XX_REG_INT_EN_P1 = 0x07;
+static const uint8_t AW95XX_INT_EN_P0_POLICY = 0x3F;  // Only P0.6/P0.7 fault inputs enabled.
+static const uint8_t AW95XX_INT_EN_P1_POLICY = 0xFF;  // No P1 interrupts.
 static const uint8_t AW95XX_REG_CONFIG_P0 = 0x04;
 static const uint8_t AW95XX_REG_CONFIG_P1 = 0x05;
 static const uint8_t AW95XX_REG_GCR = 0x11;      // Global control register
@@ -283,6 +285,8 @@ void aw95xxPrintModeRegs();
 bool aw95xxEnsureDriver();
 void logAwP0MaskElectricalState(const char* tag, uint8_t mask, bool expected_high);
 void aw95xxBootInit();
+bool aw95xxApplyInterruptConfig();
+void aw95xxCheckInterruptConfig();
 const char* awBootStateString();
 bool hasShiftRegisterLatchPin();
 bool isFaultCriticalActive();
@@ -2141,22 +2145,50 @@ void aw95xxBootInit() {
 
   // Interrupts only on the P0.6/P0.7 fault inputs, none on P1, then read both
   // input ports to clear anything latched since AW power-up/reset.
-  const uint8_t int_en_p0 = static_cast<uint8_t>(~AW95XX_FAULT_SUM_INPUT_MASK);
-  uint8_t p0_in = 0;
-  uint8_t p1_in = 0;
-  const bool int_cfg_ok = i2cWriteReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INT_EN_P0, int_en_p0) &&
-                          i2cWriteReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INT_EN_P1, 0xFF) &&
-                          i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INPUT_P0, p0_in) &&
-                          i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INPUT_P1, p1_in);
+  const bool int_cfg_ok = aw95xxApplyInterruptConfig();
   char int_msg[96];
   snprintf(int_msg,
            sizeof(int_msg),
            "aw95xx boot: int_en p0=0x%02X p1=0xFF %s INT=%s",
-           static_cast<unsigned>(int_en_p0),
+           static_cast<unsigned>(AW95XX_INT_EN_P0_POLICY),
            int_cfg_ok ? "OK" : "FAIL",
            digitalRead(PIN_AW9523_INT) == HIGH ? "HIGH" : "LOW");
   logConsole(int_msg);
   aw95xxPrintModeRegs();
+}
+
+// Writes the interrupt-enable policy and acknowledges any latched interrupt by
+// reading both input ports.
+bool aw95xxApplyInterruptConfig() {
+  uint8_t p0_in = 0;
+  uint8_t p1_in = 0;
+  return i2cWriteReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INT_EN_P0, AW95XX_INT_EN_P0_POLICY) &&
+         i2cWriteReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INT_EN_P1, AW95XX_INT_EN_P1_POLICY) &&
+         i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INPUT_P0, p0_in) &&
+         i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INPUT_P1, p1_in);
+}
+
+// An AW reset restores the all-enabled interrupt defaults. Detect that by
+// reading the enable registers back and reapply the policy when they differ.
+void aw95xxCheckInterruptConfig() {
+  uint8_t en_p0 = 0;
+  uint8_t en_p1 = 0;
+  if (!i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INT_EN_P0, en_p0) ||
+      !i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INT_EN_P1, en_p1)) {
+    return;
+  }
+  if (en_p0 == AW95XX_INT_EN_P0_POLICY && en_p1 == AW95XX_INT_EN_P1_POLICY) {
+    return;
+  }
+  const bool ok = aw95xxApplyInterruptConfig();
+  char msg[96];
+  snprintf(msg,
+           sizeof(msg),
+           "aw95xx: int_en was p0=0x%02X p1=0x%02X (reset?), restore %s",
+           static_cast<unsigned>(en_p0),
+           static_cast<unsigned>(en_p1),
+           ok ? "OK" : "FAIL");
+  logConsole(msg);
 }
 
 const char* awBootStateString() {
@@ -2790,9 +2822,11 @@ bool sampleFaultSumFromAw9523() {
     return false;
   }
   // P1 interrupts are only acknowledged by reading P1; do it so a latched P1
-  // interrupt (e.g. after an AW reset re-enables them) cannot hold INT low.
+  // interrupt cannot hold INT low, and restore the enable policy if an AW
+  // reset re-enabled every interrupt.
   uint8_t p1_in = 0;
   (void)i2cReadReg8(AW95XX_ADDR_ACTIVE, AW95XX_REG_INPUT_P1, p1_in);
+  aw95xxCheckInterruptConfig();
 
   g_fault_input_snapshot = static_cast<uint8_t>(p0_in & AW95XX_FAULT_SUM_INPUT_MASK);
   g_fault_sum_active = control_policy::activeLowFaultSumActive(
@@ -2936,6 +2970,12 @@ void setup() {
 void loop() {
   pollCommands();
   serviceAw9523FaultPath();
+
+  static uint32_t lastAwIntCheckMs = 0;
+  if (millis() - lastAwIntCheckMs >= 1000) {
+    lastAwIntCheckMs = millis();
+    aw95xxCheckInterruptConfig();
+  }
 
   static uint32_t lastMs = 0;
   static uint32_t lastSummaryMs = 0;

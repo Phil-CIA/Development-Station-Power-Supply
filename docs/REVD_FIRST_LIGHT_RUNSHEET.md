@@ -40,7 +40,11 @@ soft-resets with every interrupt enabled, the library then disables them, and
 the firmware only ever read the P0 input register. A P1 interrupt latched
 before that point can only be cleared by reading P1 (datasheet p. 11), so INT
 stayed low. The firmware now enables interrupts on P0.6/P0.7 only, disables
-P1, reads both input ports at boot, and reads P1 on every fault sample.
+P1, reads both input ports at boot, and reads P1 on every fault sample. An AW
+reset restores the all-enabled defaults, so the firmware also reads the
+interrupt-enable registers back on every fault sample and once a second, and
+reapplies the policy if they changed (`aw95xx: int_en was ... (reset?)`).
+This bounds a reset-induced LOW to about a second; it is not an instant fix.
 Re-check after flashing (Part B step 3).
 
 Original check, kept for reference:
