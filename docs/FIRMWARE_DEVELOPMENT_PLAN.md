@@ -225,8 +225,10 @@ criterion. Outputs were left OFF after D2.
 
 #### Rev-D current calibration (Part F, 2026-12-10)
 
-Image: `f405rg` at `b94a68b`; build and ST-Link upload passed. The 1 MiB
-pre-flash backup is outside the repository, SHA-256
+Image: `f405rg` at `b94a68b`; build and ST-Link upload passed. Continuation
+image `c2dbb0f` adds the calibrated-telemetry lines and was also built and
+uploaded with `Verified OK`. The 1 MiB pre-flash backup is outside the
+repository, SHA-256
 `DE22098C5471B84512A35F9D30270AE2293C9E2913A575D4AB23EDECFBC77907`.
 The full console/build/ST-Link transcript is outside the repository.
 
@@ -240,16 +242,22 @@ F1 `BOOTLOG` contained both required lines and reported the initial 5 V and
 | Safety after first F2 | `CMD:STOP ALL`, `QSTATE`, `CMD:GET OUTPUT` | not read | not reported | no `CALSET` sent | STOP `ERR:... write fail CH1=UNKNOWN CH2=UNKNOWN`; QSTATE P0 readback unavailable; GET reports both UNKNOWN | FAIL; operator physically turned supply off |
 | Retry F2 | Clean power cycle; 10 ohm CH1 + series ammeter; ON, `INANOW`, `INARAILS` | 620.00 | 460 | `620 / 460 = 1.34783` | ACK/EVT ON; INA 5.032 V; STOP ACK/OFF afterward | PASS ratio gate, near upper 1.35 limit |
 | F3 | `CMD:STOP ALL`, compute gain, `CALSET 5V 1 0 0.74194 0`, `CALSHOW` | 620.00 raw | 460 | `ig5 = 460 / 620 = 0.74194` | 5 V `ig=0.74194`; 3V3 `ig=1.00000` | PASS write/readback |
-| F4 | `CMD:OUTPUT CH1 ON`, `INANOW`, then STOP ALL | 620.00 | 458 | difference 35.37% | ACK/EVT ON; reading unchanged after gain; STOP ACK/OFF; final QSTATE `0x00 c0=0xC0` | FAIL: outside ±5% |
-| F5–F7 | not attempted after F4 calibration-application failure | — | — | no 3V3 `CALSET` | `ig3=1.00000` remained | NOT RUN |
+| F4 first check | `CMD:OUTPUT CH1 ON`, `INANOW`, then STOP ALL | 620.00 raw | 458 | raw-to-ammeter difference 35.37% | ACK/EVT ON; old `INANOW` showed no telemetry-calibrated line; STOP ACK/OFF | SUPERSEDED: raw line checked by mistake |
+| F4 continuation recheck | `c2dbb0f`: CH1 10 ohm; ON, `INANOW`, then STOP ALL | raw 622.00; calibrated 461.49 | 460 | calibrated difference `0.324%` | `ina cal 5V: 461.49mA (telemetry)`; final QSTATE `0x00 c0=0xC0` | PASS |
+| F5 continuation | Move 10 ohm + series ammeter to CH2; `CMD:OUTPUT CH2 ON`, `INANOW` | raw 430.00; calibrated 430.00 with `ig3=1.00000` | 306 | `430 / 306 = 1.40523` | ACK/EVT ON; CH2 3.320 V; then STOP ACK/OFF | FAIL ratio gate: above 1.40 |
+| F6–F7 | not attempted after F5 ratio failure | — | — | no 3V3 `CALSET` | `ig3=1.00000` remains; final GET reports both OFF | NOT RUN |
 
 The first attempt was stopped without calibration because its raw ratio was
 below the documented gate. On the clean retry, F2 passed at 1.34783 and
 `ig5=0.74194` was written and read back successfully. F4 nevertheless
 reported the same 620.00 mA as before calibration, versus a 458 mA series
-ammeter reading, so the stored 5 V current gain was not reflected in the
-loaded high-range current result. No 3V3 calibration was attempted and
-`ig3` remains 1.00000. No firmware was changed during this run.
+ammeter reading. That first F4 conclusion is superseded: the line was raw
+hardware-current output, and `CALSET` gain applies only to telemetry.
+At `c2dbb0f`, `ina cal 5V` reported 461.49 mA against a 460 mA ammeter
+reading, so F4 passes. The CH2 raw ratio was 430/306 = 1.40523, above the
+1.40 gate, so F6/F7 were stopped without a 3V3 `CALSET`; `ig3` remains
+1.00000. The F5 bench-supply current was reported as 0.333 A and CC was
+OFF. No firmware was edited during the bench run.
 
 The 0x41 CH3 incoming monitor remains outside the CALSET 5V/3V3 paths and
 still uses its 18 mOhm shunt value.
