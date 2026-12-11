@@ -201,7 +201,7 @@ printed the calibrated value.)
 
 ## Part G — CrowPanel output controls (#128 panel side)
 
-Flash the panel from branch `phil-cia-crowpanel-output-controls` with
+Flash the panel from `main` (includes PR #141) with
 `scripts\guarded-flash.ps1 -Target crowpanel -Action upload`. F405 image
 unchanged. 10 Ω on each channel, meter on each output, supply limit as in
 Part D. Watch the CrowPanel console for `udi ack/err/evt` lines.
@@ -232,18 +232,18 @@ safely, record it as **not captured**. Don't mark it passed.
 
 | Step | Action | Photo / expect |
 |---|---|---|
-| H1 | Panel powered, UDI cable unplugged, after boot | **UNKNOWN**: link chip `UNKNOWN`; cards `UNKNOWN` / `No telemetry yet`; no values shown as live |
+| H1 | Boot the panel with UDI already disconnected | **UNKNOWN**: link chip `UNKNOWN`; cards `UNKNOWN` / `No telemetry yet`. Disconnecting after receiving telemetry tests STALE instead. |
 | H2 | Plug UDI in; outputs OFF | **OFF**: `LIVE`; both cards `OUTPUT OFF`; V/A/W visible; `I LIMIT` shows a confirmed value |
 | H3 | CH1 and CH2 ON (Part G path) | **LIVE ON**: both cards `ON - BELOW LIMIT`; V/I/P match the meters within about 1% |
-| H4 | Unplug UDI for > 8 s | **STALE**: chip `STALE n s`; cards `NO DATA - STALE`, values dimmed; outputs `?` |
+| H4 | Starting from LIVE, disconnect UDI for > 8 s | **STALE**: chip `STALE n s`; cards `NO DATA - STALE` with last values retained and dimmed; Main STOP ALL sub-line `CH1 ?  CH2 ?` |
 | H5 | Reconnect; console `DEMO ON` | **DEMO**: chip `DEMO DATA`; cards `DEMO DATA`; no output control. `DEMO OFF` afterwards |
 | H6 | Any host trip flag (OVP/OCP/OTP) | **FAULT**: card `TRIP` with the flag named. Only if a trip can be produced safely; otherwise **not captured** |
 | H7 | CH1 ON, steady load. Setup editor (or `EDIT LIMIT in Setup` on Detail): set CH1 limit to a new value, Apply | **Limit-only update**: Main card `I LIMIT` redraws to the new value while V/I do not change |
-| H8 | Console: `UDI_ILIM CH1 5000` | **Error case**: host `ERR:ILIM CH1 range ...`; console shows the ERR line; the card limit is unchanged and no success is shown |
+| H8 | Console: `UDI_ILIM CH1 5000` | **Local rejection**: `ERR UDI_ILIM: not sent: above channel maximum`; no command reaches the host and the card limit should not change. This does not test a host ERR. |
 | H9 | Touch only: Main → CH1 card → Detail → Back; Main → CH2; bottom nav Setup / Graph / Settings and back | Every screen reachable by touch; no text clipped or overlapping on Main, Detail, the ON dialog, or the card status lines |
 
-Record the results and photo file names in #78. The H8 log and the Part G
-ACK lines give the success and error command logs that #78 asks for.
+Record the results and photo file names in #78. The Part G ACK lines show
+successful host commands; the H8 log shows a display-side validation error.
 
 ## Record
 

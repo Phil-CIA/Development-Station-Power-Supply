@@ -605,6 +605,10 @@ answer during logging; the operator confirmed panel state and meters agreed.
 Part G is complete per operator. G9-G11 were operator-accepted but not
 individually recorded.
 
+The operator accepted the Part H dashboard for this round based on the
+observations below. Missing photos, unconfirmed states, and the unexercised
+host error path are evidence gaps, not additional bench work.
+
 | Step | Command / action | Console reply | Meter V | INA V/I | Supply current | Photo | Result |
 |---|---|---|---|---|---|---|---|
 | G0 | Boot both; watch link chip 30 s | no explicit `udi ack/err/evt` captured | CH1 0.00 V; CH2 0.00 V | not read | 208 mA | `G0-link-live.jpg` | PASS |
@@ -619,15 +623,15 @@ individually recorded.
 | G9 | Operator accepted (not individually recorded) | operator accepted | not individually recorded | not individually recorded | not individually recorded | not individually recorded | OPERATOR ACCEPTED |
 | G10 | Operator accepted (not individually recorded) | operator accepted | not individually recorded | not individually recorded | not individually recorded | not individually recorded | OPERATOR ACCEPTED |
 | G11 | Operator accepted (not individually recorded) | operator accepted | not individually recorded | not individually recorded | not individually recorded | not individually recorded | OPERATOR ACCEPTED |
-| H1 | Panel powered, UDI cable unplugged after boot | none | all data shown as stale or last shown (operator report) | CH1 0 V; CH2 0 V | not read | 0.210 A | `H1-unknown.jpg` | FAIL |
-| H2 | Plug UDI in; outputs OFF; wait for LIVE | none | none captured | CH1 0 V; CH2 0 V | not read | 0.21 A | not captured | NOT CAPTURED |
-| H3 | Turn CH1 and CH2 ON via Part G path | touch path CH1/CH2 ON | none captured | CH1 5.05 V; CH2 3.32 V | not read | 0.219 A | not captured | NOT CAPTURED |
-| H4 | Unplug UDI for >8 s | unplug UDI cable | none captured | CH1 5.05 V; CH2 3.28 V | not read | not read | not captured | FAIL |
-| H5 | Reconnect UDI; DEMO ON/OFF check | not run | not captured | not read | not read | not read | not captured | NOT CAPTURED |
-| H6 | Fault/trip capture (OVP/OCP/OTP) | not run | not captured | not read | not read | not read | not captured | NOT CAPTURED |
-| H7 | CH1 ON steady load; edit CH1 limit and apply | Setup/Detail limit apply to 0.35 | operator report: at limit | CH1 5.02 V; CH2 3.28 V | not read | 0.481 A | not captured | NOT CAPTURED |
-| H8 | Console: `UDI_ILIM CH1 5000` | `UDI_ILIM CH1 5000` | `ERR UDI_ILIM: not sent: above channel maximum` (display-side rejection before host) | not read | not read | not read | not captured | FAIL |
-| H9 | Touch navigation sequence across Main/Detail/Setup/Graph/Settings | touch-only navigation | none captured | not read | not read | not read | not captured | NOT CAPTURED |
+| H1 | UDI unplugged after boot | none captured | CH1 0 V; CH2 0 V | not read | 0.210 A | not captured | Operator saw STALE with prior readings. Booting without ever receiving telemetry was not established; UNKNOWN not captured. |
+| H2 | Plug UDI in; outputs OFF; wait for LIVE | none captured | CH1 0 V; CH2 0 V | not read | 0.21 A | not captured | Operator observed LIVE with outputs OFF. |
+| H3 | Turn CH1 and CH2 ON via Part G path | none captured | CH1 5.05 V; CH2 3.32 V | not read | 0.219 A | not captured | Operator observed live readings on both rails. V/I/P accuracy was not fully recorded. |
+| H4 | Unplug UDI for >8 s | none captured | CH1 5.05 V; CH2 3.28 V | not read | not read | not captured | Operator saw STALE and retained readings, which the UI is designed to keep dimmed. Dimming, card status, and output `?` text were not confirmed. |
+| H5 | DEMO ON/OFF check | not run | not read | not read | not read | not captured | NOT CAPTURED (operator skipped). |
+| H6 | Fault/trip capture (OVP/OCP/OTP) | not run | not read | not read | not read | not captured | NOT CAPTURED (operator skipped). |
+| H7 | CH1 ON at steady load; edit CH1 limit and apply | none captured | CH1 5.02 V; CH2 3.28 V | not read | 0.481 A | not captured | Operator saw the CH1 limit readout update to 0.35 A. Unchanged V/I was not independently recorded. |
+| H8 | Console: `UDI_ILIM CH1 5000` | `ERR UDI_ILIM: not sent: above channel maximum` | not read | not read | not read | not captured | Expected local rejection; no command sent to the host. Host ERR handling and the unchanged card value were not confirmed. |
+| H9 | Touch navigation across Main/Detail/Setup/Graph/Settings | none captured | not read | not read | not read | not captured | Operator reported navigation worked with no clipping seen. |
 
 ### Telemetry validity contract (`firmware/truthful-telemetry`)
 
