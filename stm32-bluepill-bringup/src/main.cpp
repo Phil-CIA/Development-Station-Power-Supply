@@ -127,6 +127,7 @@ static const uint8_t OTP_THRESHOLD_C = 75;
 static const uint8_t THERMAL_WARN_THRESHOLD_C = 70;
 static const uint8_t STATUS_CH1_ENABLED_MASK = 0x80;
 static const uint8_t STATUS_CH2_ENABLED_MASK = 0x40;
+// Reserved (#77): always 0 — no hardware CV/CC source exists on the LM2596 rails.
 static const uint8_t STATUS_CH1_CV_MASK = 0x20;
 static const uint8_t STATUS_CH2_CV_MASK = 0x10;
 static const uint8_t STATUS_THERMAL_WARN_MASK = 0x08;
@@ -3130,8 +3131,6 @@ void loop() {
                              atOrAboveMv(v5_mV, CH1_ENABLED_MIN_MV);
     const bool ch2_enabled = g_channel_state[1] == control_policy::ChannelState::On &&
                              atOrAboveMv(v3v3_mV, CH2_ENABLED_MIN_MV);
-    const bool ch1_cv = cvMode(i5_mA, g_current_limit_ch1_mA);
-    const bool ch2_cv = cvMode(i3v3_mA, g_current_limit_ch2_mA);
     const bool thermal_warn = atOrAboveC(temp_C, THERMAL_WARN_THRESHOLD_C);
     const bool ch1_ovp = atOrAboveMv(v5_mV, CH1_OVP_THRESHOLD_MV);
     const bool ch2_ovp = atOrAboveMv(v3v3_mV, CH2_OVP_THRESHOLD_MV);
@@ -3142,8 +3141,8 @@ void loop() {
     uint8_t status = 0x00;
     status |= ch1_enabled ? STATUS_CH1_ENABLED_MASK : 0x00u;
     status |= ch2_enabled ? STATUS_CH2_ENABLED_MASK : 0x00u;
-    status |= ch1_cv ? STATUS_CH1_CV_MASK : 0x00u;
-    status |= ch2_cv ? STATUS_CH2_CV_MASK : 0x00u;
+    // STATUS_CH1/CH2_CV bits stay 0 (#77): the LM2596 rails have no CC loop and
+    // ILIM is only a RAM threshold, so there is no hardware source for CV/CC.
     status |= thermal_warn ? STATUS_THERMAL_WARN_MASK : 0x00u;
 
     uint8_t protection_flags = 0x00;

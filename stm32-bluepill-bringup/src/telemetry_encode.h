@@ -74,11 +74,7 @@ constexpr bool currentAvailable(int16_t ma) { return ma != kCurrentUnavailable; 
 constexpr bool tempAvailable(uint8_t c) { return c != kTempUnavailable; }
 
 // Derived flags are asserted only from real readings; a missing sensor never
-// produces CV, OVP, thermal-warning or OTP indications.
-constexpr bool cvMode(int16_t ma, uint16_t limit_ma) {
-  return currentAvailable(ma) &&
-         static_cast<uint16_t>(ma < 0 ? -static_cast<int32_t>(ma) : ma) < limit_ma;
-}
+// produces OVP, thermal-warning or OTP indications.
 constexpr bool atOrAboveMv(uint16_t mv, uint16_t threshold_mv) {
   return voltageAvailable(mv) && mv >= threshold_mv;
 }

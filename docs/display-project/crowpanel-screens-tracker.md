@@ -500,7 +500,8 @@ after #71 reconciliation). Build: `pio run -d crowpanel-43-bringup -e crowpanel4
   `ON - LIMIT UNKNOWN`, `LIMIT 0.000 A` (zero-limit meaning unverified),
   `AT LIMIT` (measured I >= confirmed limit, "CC not verified"), and
   `ON - BELOW LIMIT` ("CV/CC not verified (#77)"). The STM32 CV status bit is
-  not displayed on Main/Detail.
+  not displayed on Main/Detail; since the #77 source review the STM32 always
+  sends both CV bits as 0 (no hardware CV/CC source exists).
 - Trend history now stores CH2 as well as CH1 (and a demo flag). The detail
   chart plots only the selected rail's samples and never mixes demo with live
   samples. Missing data is explicit: `NO DATA`, `NO SAMPLES YET`, `NO CH2 DATA
@@ -1187,7 +1188,8 @@ When returning to this session for a status sync:
     supported. FINDING: the STM32 stores the limit in RAM only (defaults 2500/1500 mA after every reset, not persisted)
     and uses it only for the CV/CC status bit (`ch_cc = |I| >= limit`, so 0 means always "at limit"); it is not written to
     any ISET pin. Writing ILIM therefore does not change a real hardware current limit on this firmware. Zero's meaning
-    beyond that status bit is unverified (#77).
+    beyond that status bit is unverified (#77). UPDATE (#77 source review): the CV bits are now always 0, so ILIM has no
+    firmware consumer beyond `GET ILIM` readback; the rails' only current limit is the LM2596 internal fixed limit.
   - IMPLEMENTED (`crowpanel-43-bringup/src/`): `ilim_core.h` (exact decimal parsing, keypad entry rules, slider
     mapping, one-write transaction state machine) with `ilim_core_checks.h` (`static_assert` vectors compiled into the
     firmware build); `disp_link_slave.*` now queues every ACK/ERR/EVT line in order (16-line FIFO + drop counter) instead
