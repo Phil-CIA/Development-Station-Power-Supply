@@ -593,6 +593,41 @@ Evidence: `_bench-evidence\DSPS-f405-20261208T0917-output-off\`
 `SHA256SUMS.txt`), outside the repository. The earlier preservation folders
 were not modified.
 
+#### CrowPanel bench validation record (#128 / #78, 2026-12-11)
+
+Scope: runsheet Part G (output controls, #128) and Part H (dashboard evidence,
+#78) on branch `bench/crowpanel-128-78-evidence` after flashing CrowPanel with
+`scripts\guarded-flash.ps1 -Target crowpanel -Action upload -Port COM6`
+(guard prechecks passed for ESP32-S3 MAC `80:B5:4E:E2:E4:08`).
+
+Part G was stopped at G8 per the runsheet stop rule: panel-reported state
+disagreed with meter state. Operator then chose pause-and-document only; G9-G11
+and all Part H steps are not captured in this run.
+
+| Step | Command / action | Console reply | Meter V | INA V/I | Supply current | Photo | Result |
+|---|---|---|---|---|---|---|---|
+| G0 | Boot both; watch link chip 30 s | no explicit `udi ack/err/evt` captured | CH1 0.00 V; CH2 0.00 V | not read | 208 mA | `G0-link-live.jpg` | PASS |
+| G1 | Boot both; wait for LIVE | none provided | CH1 0.00 V; CH2 0.00 V | not read | 210 mA | `G1-live-off.jpg` | PASS |
+| G2 | Main ON-path check; Setup outputs read-only check | none | not read | not read | not read | `G2-main-setup-controls.jpg` | PASS |
+| G3 | CH1 Detail: tap ON then CANCEL | none captured | CH1 0.00 V | not read | not read | `G3-ch1-on-cancel.jpg` | PASS |
+| G4 | CH1 Detail: ON dialog timeout (10 s) | none | CH1 0.00 V | not read | not read | `G4-ch1-on-timeout.jpg` | PASS |
+| G5 | CH1 Detail: confirm TURN ON | `last_ack=OUTPUT CH1=ON CH2=OFF`; `last_evt=OUTPUT CH1 ON`; `udi ack: OUTPUT CH1=ON CH2=OFF` | CH1 5.05 V; CH2 0 V | V5=5048 mV I5=10 mA; V3=0 mV I3=0 mA | 218 mA | `G5-ch1-on.jpg` | PASS |
+| G6 | CH2 Detail: confirm TURN ON | `last_ack=OUTPUT CH1=ON CH2=ON`; `last_evt=OUTPUT CH2 ON` | CH1 5.05 V; CH2 3.32 V | V5=5048 mV I5=10 mA; V3=3320 mV I3=304 mA | 0.338 A | `G6-both-on.jpg` | PASS |
+| G7 | CH2 Detail: single-tap OFF path | no direct capture at action moment; later status sampled after an extra STOP ALL | CH1 5.05 V; CH2 0 V | not read | 0.218 A | `G7-ch2-off-ch1-on.jpg` | PASS |
+| G8 | Main: tap STOP ALL | `last_ack=OUTPUT CH1=OFF CH2=OFF`; `last_evt=OUTPUT OFF` | CH1 0 V; CH2 0 V | V5=8 mV I5=0 mA; V3=0 mV I3=0 mA | 0.210 A | `G8-main-stop-all.jpg` | **FAIL (stop condition)** |
+| G9 | Not run (Part G halted after G8) | not run | not read | not read | not read | not captured | NOT CAPTURED |
+| G10 | Not run (Part G halted after G8) | not run | not read | not read | not read | not captured | NOT CAPTURED |
+| G11 | Not run (Part G halted after G8) | not run | not read | not read | not read | not captured | NOT CAPTURED |
+| H1 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
+| H2 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
+| H3 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
+| H4 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
+| H5 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
+| H6 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
+| H7 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
+| H8 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
+| H9 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
+
 ### Telemetry validity contract (`firmware/truthful-telemetry`)
 
 The STM32 no longer publishes made-up readings. Before this change, a failed
