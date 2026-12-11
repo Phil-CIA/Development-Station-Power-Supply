@@ -22,11 +22,10 @@ merged PR so the next session can rebase / continue cleanly.
 - All host↔display messaging must conform to the UDI framing
   (`CMD:` / `ACK:` / `EVT:` / `ERR:`).
 
-## Output control (#128) — panel side implemented, bench evidence pending
+## Output control (#128) — panel side implemented, Part G complete per operator
 
 Supersedes every "shared OUTPUT" description further down (those sections are
-kept as history). Host side is PR #140. Branch
-`phil-cia-crowpanel-output-controls`; build-verified only.
+kept as history). Host side merged in PR #140; panel side merged in PR #141.
 
 - **Main**: top-bar `STOP ALL` (red while any channel is ON or `?`). Sub-line
   shows the host-reported state, e.g. `CH1 ON  CH2 OFF`; unknown is `?`,
@@ -67,6 +66,25 @@ kept as history). Host side is PR #140. Branch
 Bench steps: `docs/REVD_FIRST_LIGHT_RUNSHEET.md` Part G (#128) and Part H
 (#78 dashboard evidence: UNKNOWN/OFF/LIVE/STALE/DEMO/FAULT photos,
 limit-only update, ILIM error log, touch navigation).
+
+Bench run on 2026-12-11 (`bench/crowpanel-128-78-evidence`):
+
+- G0-G8 recorded as pass.
+- G8 correction: originally logged as a panel/meter mismatch because a question
+  was answered wrong; operator confirmed panel and meters agreed.
+- G9-G11 are operator-accepted and were not individually recorded (not marked
+  pass in the bench record).
+- The operator accepted the Part H dashboard (#78) for this round: live
+  readings on both rails, current-limit readout updates, and touch navigation
+  were observed. H8 confirmed local rejection, not the host ERR path. UNKNOWN,
+  the full STALE presentation, DEMO, and FAULT were not confirmed. No Part H
+  photos were provided. See the bench record in `docs/FIRMWARE_DEVELOPMENT_PLAN.md`
+  for per-step evidence; the operator accepted the gaps without retesting.
+- Intended photo set (operator-captured names): `G0-link-live.jpg`,
+  `G1-live-off.jpg`, `G2-main-setup-controls.jpg`, `G3-ch1-on-cancel.jpg`,
+  `G4-ch1-on-timeout.jpg`, `G5-ch1-on.jpg`, `G6-both-on.jpg`,
+  `G7-ch2-off-ch1-on.jpg`, `G8-main-stop-all.jpg`.
+  Target folder: `docs/display-project/bench-photos/2026-12-11/`.
 
 ## Rev-D HAT to CrowPanel bring-up plan
 
@@ -616,7 +634,7 @@ evidence. Do not open empty implementation PRs ahead of work.
 | P0 | This documentation PR | None | Fixed-rail decisions, issue links, VS Code prompts; no firmware changes |
 | P1 | [#76](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/76), `display/fnirsi-visual-spec` | P0 merged; user reference photos and wireframe approval | Documentation PR with approved 800x480 visual/interaction specification |
 | P2 | [#77](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/77), `firmware/fixed-rail-regulation-status` | P0 merged; hardware-safe bench conditions | Regulation/status evidence and truth table; behavior PR only if justified. Can run independently of P1 |
-| P3 | [#78](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/78), `display/fnirsi-dual-rail-dashboard` | P1 merged (#80); reconcile overlapping #71 work | Side-by-side V/A/W overview and channel-detail navigation/readout shell PR. P2 evidence required for definitive CV/CC labels; unresolved states must remain explicit. **Status: merged (#81); output control replaced by #128; stale threshold and text fit corrected on the #128 branch; bench photos/logs pending (runsheet Part H)** |
+| P3 | [#78](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/78), `display/fnirsi-dual-rail-dashboard` | P1 merged (#80); reconcile overlapping #71 work | Side-by-side V/A/W overview and channel-detail navigation/readout shell PR. P2 evidence required for definitive CV/CC labels; unresolved states must remain explicit. **Status: merged (#81); output control and stale threshold updated in #141; dashboard accepted by the operator on 2026-12-11 with the Part H evidence gaps noted above.** |
 | P4 | [#74](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/74) / [#75](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/75), `display/touch-current-limit-editor` | #71 disposition resolved; P1 approved; P3 merged where shared layout is used | Touch-only current editor and UX polish PR, reusing D4 command/ACK/error flow |
 | P5 | Existing D5-D8 | Accepted common UI patterns; relevant data contracts | Separate Graph, Settings, fault, and self-test PRs; no new duplicate issues |
 

@@ -593,6 +593,46 @@ Evidence: `_bench-evidence\DSPS-f405-20261208T0917-output-off\`
 `SHA256SUMS.txt`), outside the repository. The earlier preservation folders
 were not modified.
 
+#### CrowPanel bench validation record (#128 / #78, 2026-12-11)
+
+Scope: runsheet Part G (output controls, #128) and Part H (dashboard evidence,
+#78) on branch `bench/crowpanel-128-78-evidence` after flashing CrowPanel with
+`scripts\guarded-flash.ps1 -Target crowpanel -Action upload -Port COM6`
+(guard prechecks passed for ESP32-S3 MAC `80:B5:4E:E2:E4:08`).
+
+Operator correction: G8 is PASS. The earlier mismatch entry came from a wrong
+answer during logging; the operator confirmed panel state and meters agreed.
+Part G is complete per operator. G9-G11 were operator-accepted but not
+individually recorded.
+
+The operator accepted the Part H dashboard for this round based on the
+observations below. Missing photos, unconfirmed states, and the unexercised
+host error path are evidence gaps, not additional bench work.
+
+| Step | Command / action | Console reply | Meter V | INA V/I | Supply current | Photo | Result |
+|---|---|---|---|---|---|---|---|
+| G0 | Boot both; watch link chip 30 s | no explicit `udi ack/err/evt` captured | CH1 0.00 V; CH2 0.00 V | not read | 208 mA | `G0-link-live.jpg` | PASS |
+| G1 | Boot both; wait for LIVE | none provided | CH1 0.00 V; CH2 0.00 V | not read | 210 mA | `G1-live-off.jpg` | PASS |
+| G2 | Main ON-path check; Setup outputs read-only check | none | not read | not read | not read | `G2-main-setup-controls.jpg` | PASS |
+| G3 | CH1 Detail: tap ON then CANCEL | none captured | CH1 0.00 V | not read | not read | `G3-ch1-on-cancel.jpg` | PASS |
+| G4 | CH1 Detail: ON dialog timeout (10 s) | none | CH1 0.00 V | not read | not read | `G4-ch1-on-timeout.jpg` | PASS |
+| G5 | CH1 Detail: confirm TURN ON | `last_ack=OUTPUT CH1=ON CH2=OFF`; `last_evt=OUTPUT CH1 ON`; `udi ack: OUTPUT CH1=ON CH2=OFF` | CH1 5.05 V; CH2 0 V | V5=5048 mV I5=10 mA; V3=0 mV I3=0 mA | 218 mA | `G5-ch1-on.jpg` | PASS |
+| G6 | CH2 Detail: confirm TURN ON | `last_ack=OUTPUT CH1=ON CH2=ON`; `last_evt=OUTPUT CH2 ON` | CH1 5.05 V; CH2 3.32 V | V5=5048 mV I5=10 mA; V3=3320 mV I3=304 mA | 0.338 A | `G6-both-on.jpg` | PASS |
+| G7 | CH2 Detail: single-tap OFF path | no direct capture at action moment; later status sampled after an extra STOP ALL | CH1 5.05 V; CH2 0 V | not read | 0.218 A | `G7-ch2-off-ch1-on.jpg` | PASS |
+| G8 | Main: tap STOP ALL | `last_ack=OUTPUT CH1=OFF CH2=OFF`; `last_evt=OUTPUT OFF`; operator correction confirms panel/meter agreement | CH1 0 V; CH2 0 V | V5=8 mV I5=0 mA; V3=0 mV I3=0 mA | 0.210 A | `G8-main-stop-all.jpg` | PASS |
+| G9 | Operator accepted (not individually recorded) | operator accepted | not individually recorded | not individually recorded | not individually recorded | not individually recorded | OPERATOR ACCEPTED |
+| G10 | Operator accepted (not individually recorded) | operator accepted | not individually recorded | not individually recorded | not individually recorded | not individually recorded | OPERATOR ACCEPTED |
+| G11 | Operator accepted (not individually recorded) | operator accepted | not individually recorded | not individually recorded | not individually recorded | not individually recorded | OPERATOR ACCEPTED |
+| H1 | UDI unplugged after boot | none captured | CH1 0 V; CH2 0 V | not read | 0.210 A | not captured | Operator saw STALE with prior readings. Booting without ever receiving telemetry was not established; UNKNOWN not captured. |
+| H2 | Plug UDI in; outputs OFF; wait for LIVE | none captured | CH1 0 V; CH2 0 V | not read | 0.21 A | not captured | Operator observed LIVE with outputs OFF. |
+| H3 | Turn CH1 and CH2 ON via Part G path | none captured | CH1 5.05 V; CH2 3.32 V | not read | 0.219 A | not captured | Operator observed live readings on both rails. V/I/P accuracy was not fully recorded. |
+| H4 | Unplug UDI for >8 s | none captured | CH1 5.05 V; CH2 3.28 V | not read | not read | not captured | Operator saw STALE and retained readings, which the UI is designed to keep dimmed. Dimming, card status, and output `?` text were not confirmed. |
+| H5 | DEMO ON/OFF check | not run | not read | not read | not read | not captured | NOT CAPTURED (operator skipped). |
+| H6 | Fault/trip capture (OVP/OCP/OTP) | not run | not read | not read | not read | not captured | NOT CAPTURED (operator skipped). |
+| H7 | CH1 ON at steady load; edit CH1 limit and apply | none captured | CH1 5.02 V; CH2 3.28 V | not read | 0.481 A | not captured | Operator saw the CH1 limit readout update to 0.35 A. Unchanged V/I was not independently recorded. |
+| H8 | Console: `UDI_ILIM CH1 5000` | `ERR UDI_ILIM: not sent: above channel maximum` | not read | not read | not read | not captured | Expected local rejection; no command sent to the host. Host ERR handling and the unchanged card value were not confirmed. |
+| H9 | Touch navigation across Main/Detail/Setup/Graph/Settings | none captured | not read | not read | not read | not captured | Operator reported navigation worked with no clipping seen. |
+
 ### Telemetry validity contract (`firmware/truthful-telemetry`)
 
 The STM32 no longer publishes made-up readings. Before this change, a failed
