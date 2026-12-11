@@ -40,7 +40,7 @@ C:/Users/user/.platformio/penv/Scripts/platformio.exe device monitor -b 115200
 - `STATUS`
 - `RX`
 - `UDI_STATUS`
-- `UDI_OUTPUT ON|OFF` (sends `CMD:OUTPUT ...` over UDI UART)
+- `UDI_OUTPUT CH1|CH2 ON|OFF` or `UDI_OUTPUT STOP` (sends `CMD:OUTPUT CHn ...` / `CMD:STOP ALL` over UDI UART; no confirm step, bench aid only)
 - `UDI_ILIM CH1|CH2 <mA>` (sends `CMD:ILIM ...` over UDI UART)
 
 ## Export trend data

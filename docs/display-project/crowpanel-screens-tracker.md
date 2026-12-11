@@ -22,6 +22,52 @@ merged PR so the next session can rebase / continue cleanly.
 - All host↔display messaging must conform to the UDI framing
   (`CMD:` / `ACK:` / `EVT:` / `ERR:`).
 
+## Output control (#128) — panel side implemented, bench evidence pending
+
+Supersedes every "shared OUTPUT" description further down (those sections are
+kept as history). Host side is PR #140. Branch
+`phil-cia-crowpanel-output-controls`; build-verified only.
+
+- **Main**: top-bar `STOP ALL` (red while any channel is ON or `?`). Sub-line
+  shows the host-reported state, e.g. `CH1 ON  CH2 OFF`; unknown is `?`,
+  never OFF. One tap, available in every link state, never blocked by a
+  pending command or ILIM write. Main has no ON path.
+- **Detail (CH1/CH2)**: a channel button (`CH1 OFF` / `tap to turn ON`) plus a
+  compact `STOP ALL`. OFF is one tap (also from `?`). ON opens
+  `TURN CHn ON?` (CANCEL / TURN ON, 10 s timeout) and is offered only from a
+  host-reported OFF over a live link, with no command in flight and no open
+  ILIM write. The dialog closes with a notice if any of that changes.
+- **Setup** no longer has an Output field; it shows `Outputs (read-only)`.
+- **State source**: `GET OUTPUT` replies and per-channel/STOP ACK, EVT and
+  write-fail ERR lines (`output_control.h`). Re-read every 3 s while known,
+  every 1.2 s while unknown. Any non-live link (stale/unknown/demo) or a
+  command without ACK within 1.5 s resets the affected channel to `?`.
+- **Pending command**: resolved only by its own ACK/ERR from the ordered FIFO
+  (exact match); a `GET OUTPUT` reply can no longer clear it early.
+- **Cards**: status shows `OUTPUT OFF` (host reports OFF), `OUTPUT ?`,
+  `ON - RAIL LOW` (commanded ON but the host's enabled bit is clear), or the
+  existing ON/limit states. ACK notices say `check measured V/I`; an ACK is
+  not shown as a measured rail.
+- D9 is not referenced by the panel.
+- Console aid: `UDI_OUTPUT CH1|CH2 ON|OFF` or `UDI_OUTPUT STOP` (no confirm).
+- Build-time checks: `output_control_checks.h` (parsing, exact matching,
+  tap policy, `?` never shown as OFF).
+- **Link STALE threshold (#78 fix, needed by #128):** was 1.5 s against the
+  STM32's 5 s telemetry period, so the panel showed STALE between every frame.
+  Under the #128 rules, every STALE reset the outputs to `?` and blocked ON.
+  Now `kLinkStaleMs` = 1.5 x `kHostTelemetryPeriodMs` (5000) = 7.5 s, and
+  Settings uses the same constant instead of its own 1500. If the host cadence
+  changes, update `kHostTelemetryPeriodMs`.
+- **Text fit re-run (host-side, not a photo):** the output-control strings, the
+  card status lines, the ON dialog, and `STALE 999 s` were measured against the
+  LVGL 8.3.11 Montserrat 16/20/28 advances. Two strings were shortened to fit:
+  the Detail card note is now `Commanded ON; V below min` (was 312/292 px), and
+  `unknown - tap OFF` was 171.5/172 px.
+
+Bench steps: `docs/REVD_FIRST_LIGHT_RUNSHEET.md` Part G (#128) and Part H
+(#78 dashboard evidence: UNKNOWN/OFF/LIVE/STALE/DEMO/FAULT photos,
+limit-only update, ILIM error log, touch navigation).
+
 ## Rev-D HAT to CrowPanel bring-up plan
 
 **Status: isolated Rev-D UDI request/response observed; full integration remains open.**
@@ -421,7 +467,8 @@ after #71 reconciliation). Build: `pio run -d crowpanel-43-bringup -e crowpanel4
   read-only `FIXED` nominal voltage, read-only confirmed `Iset`, and an
   `EDIT LIMIT in Setup` button that opens the **existing** Setup editor on that
   channel's ILIM field (no dead Iset control, no new write path).
-- One shared OUTPUT button in the top bar of both screens, labelled
+- One shared OUTPUT button in the top bar of both screens (superseded by the
+  #128 output control section at the top of this file), labelled
   `CH1 + CH2 (shared)`. Existing `OUTPUT ON/OFF` command, no per-channel
   toggle. A send failure, host `ERR`, or a missing `ACK` within 1.5 s now shows
   a notice in the info strip; success is only shown by telemetry. The button is
@@ -523,7 +570,7 @@ build-verified, NOT yet re-flashed or re-photographed):**
 - CH1 color: pink/purple `0xFF79C6` replaced by yellow-green `0x84D82E` (tint
   `0x28361C`). Chosen to stay apart from CH2 teal `0x2DD4BF`, the yellow
   voltage text and the LIVE/OK green. Easy to change in `UiTheme::kCh1`.
-- OUTPUT widget: wider (240 px), sub-line `BOTH CHANNELS` /
+- OUTPUT widget (superseded by #128, see the top of this file): wider (240 px), sub-line `BOTH CHANNELS` /
   `BOTH - tap to turn ON|OFF`. OFF is one tap. ON now opens a confirmation
   dialog (`TURN OUTPUT ON?`, CANCEL / TURN ON, 10 s timeout) over a touch-blocking
   scrim; it closes with a notice if the link stops being live, closes silently
@@ -541,10 +588,11 @@ build-verified, NOT yet re-flashed or re-photographed):**
 - Clock: `CLOCK NOT SET` replaced by `UPTIME H:MM:SS` (CrowPanel `millis()`),
   so it is never read as time of day. WiFi setup and network time are tracked
   in #82 and are not part of this PR.
-- Stale data finding (NOT changed here): the STM32 loop publishes telemetry
+- Stale data finding (resolved on the display side by the #128 branch; see the
+  output control section at the top): the STM32 loop publishes telemetry
   every 5000 ms (`stm32-bluepill-bringup/src/main.cpp`, `now - lastMs >= 5000`)
-  while the display marks STALE after `kLinkStaleMs = 1500` ms, so the panel
-  shows STALE between every frame. The Detail caption in the user's photo
+  while the display marked STALE after `kLinkStaleMs = 1500` ms, so the panel
+  showed STALE between every frame. The Detail caption in the user's photo
   (`last 594 s, 120 samples`) is consistent with about 4.95 s per sample. The user
   wants a 500-1000 ms exchange rate, to be settled together with the Graph
   chart-speed work; that is an STM32/protocol change (out of scope for #81).
@@ -568,7 +616,7 @@ evidence. Do not open empty implementation PRs ahead of work.
 | P0 | This documentation PR | None | Fixed-rail decisions, issue links, VS Code prompts; no firmware changes |
 | P1 | [#76](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/76), `display/fnirsi-visual-spec` | P0 merged; user reference photos and wireframe approval | Documentation PR with approved 800x480 visual/interaction specification |
 | P2 | [#77](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/77), `firmware/fixed-rail-regulation-status` | P0 merged; hardware-safe bench conditions | Regulation/status evidence and truth table; behavior PR only if justified. Can run independently of P1 |
-| P3 | [#78](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/78), `display/fnirsi-dual-rail-dashboard` | P1 merged (#80); reconcile overlapping #71 work | Side-by-side V/A/W overview and channel-detail navigation/readout shell PR. P2 evidence required for definitive CV/CC labels; unresolved states must remain explicit. **Status: implemented and build-verified; not bench-tested** (see the #78 notes above) |
+| P3 | [#78](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/78), `display/fnirsi-dual-rail-dashboard` | P1 merged (#80); reconcile overlapping #71 work | Side-by-side V/A/W overview and channel-detail navigation/readout shell PR. P2 evidence required for definitive CV/CC labels; unresolved states must remain explicit. **Status: merged (#81); output control replaced by #128; stale threshold and text fit corrected on the #128 branch; bench photos/logs pending (runsheet Part H)** |
 | P4 | [#74](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/74) / [#75](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/75), `display/touch-current-limit-editor` | #71 disposition resolved; P1 approved; P3 merged where shared layout is used | Touch-only current editor and UX polish PR, reusing D4 command/ACK/error flow |
 | P5 | Existing D5-D8 | Accepted common UI patterns; relevant data contracts | Separate Graph, Settings, fault, and self-test PRs; no new duplicate issues |
 

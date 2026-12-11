@@ -10,6 +10,8 @@
 #include "disp_link_slave.h"
 #include "ilim_core.h"
 #include "ilim_core_checks.h"
+#include "output_control.h"
+#include "output_control_checks.h"
 #include "telemetry_validity.h"
 #include "telemetry_validity_checks.h"
 
@@ -53,11 +55,16 @@ constexpr uint16_t kSetupCh2LimitMax_mA = 2000;
 constexpr uint16_t kSetupStep_mA = 50;
 
 // Dashboard (Main overview + channel detail)
-constexpr uint32_t kLinkStaleMs = 1500;
+// The STM32 publishes one telemetry frame every 5000 ms (stm32-bluepill-bringup/src/main.cpp,
+// `now - lastMs >= 5000`). STALE means a frame is overdue, not merely "between frames".
+constexpr uint32_t kHostTelemetryPeriodMs = 5000;
+constexpr uint32_t kLinkStaleMs = kHostTelemetryPeriodMs + kHostTelemetryPeriodMs / 2;
 constexpr uint32_t kDashboardRefreshMs = 100;
 constexpr uint32_t kLimitGetRetryMs = 1200;
 constexpr uint32_t kOutputAckTimeoutMs = 1500;
 constexpr uint32_t kOutputConfirmMs = 10000;
+constexpr uint32_t kOutputGetRetryMs = 1200;   // GET OUTPUT while a channel state is unknown
+constexpr uint32_t kOutputGetPeriodMs = 3000;  // re-read while known, so a host reset is noticed
 constexpr uint32_t kNoticeMs = 4000;
 constexpr uint16_t kDetailChartPoints = 120;
 constexpr int kTouchMinPx = 44;
@@ -131,20 +138,18 @@ static lv_obj_t* lbl_settings_action_primary = nullptr;
 static lv_obj_t* lbl_settings_action_secondary = nullptr;
 static lv_obj_t* lbl_settings_action_refresh = nullptr;
 
+// Setup never enables outputs (#128): output state is shown read-only, control lives on Main/Detail.
 enum class SetupField : uint8_t {
-  Output = 0,
-  Ch1CurrentLimit = 1,
-  Ch2CurrentLimit = 2,
-  Count = 3,
+  Ch1CurrentLimit = 0,
+  Ch2CurrentLimit = 1,
+  Count = 2,
 };
 
 struct SetupBindingState {
-  SetupField selected = SetupField::Output;
+  SetupField selected = SetupField::Ch1CurrentLimit;
   bool editing = false;
-  bool output_enabled = false;
   uint16_t ch1_limit_mA = kSetupCh1LimitMax_mA;
   uint16_t ch2_limit_mA = kSetupCh2LimitMax_mA;
-  bool have_output = false;
   bool have_ch1_limit = false;
   bool have_ch2_limit = false;
   char last_error[96] = "";
@@ -218,20 +223,32 @@ struct RailCard {
 
 struct TopBar {
   Chip link;
-  lv_obj_t* out_btn = nullptr;
-  lv_obj_t* out_main = nullptr;
-  lv_obj_t* out_sub = nullptr;
+  lv_obj_t* stop_btn = nullptr;  // STOP ALL, on Main and Detail
+  lv_obj_t* stop_main = nullptr;
+  lv_obj_t* stop_sub = nullptr;
+  lv_obj_t* ch_btn = nullptr;    // Detail only: this channel's ON/OFF
+  lv_obj_t* ch_main = nullptr;
+  lv_obj_t* ch_sub = nullptr;
   lv_obj_t* clock = nullptr;
   lv_obj_t* temp = nullptr;
   lv_obj_t* notice = nullptr;
-  uint8_t out_mode = 0xFF;
+  uint8_t stop_mode = 0xFF;
+  uint8_t ch_mode = 0xFF;
 };
 
+// One output command in flight; resolved only by its own ACK/ERR line from the ordered FIFO.
 struct OutputCommand {
   bool pending;
+  output_ctl::Cmd cmd;
+  uint8_t ch;
   uint32_t sent_ms;
-  uint32_t ack_at_send;
-  uint32_t err_at_send;
+};
+
+// Host-reported (commanded) per-channel state from GET OUTPUT / ACK / EVT. Reset to UNKNOWN
+// whenever the link is not live, so a stale or rebooted host is never shown as a known state.
+struct OutputStates {
+  output_ctl::ChState ch[2];
+  uint32_t last_get_ms;
 };
 
 struct DashNotice {
@@ -243,6 +260,9 @@ struct DashNotice {
 
 static lv_obj_t* screen_detail = nullptr;
 static lv_obj_t* out_confirm_layer = nullptr;
+static lv_obj_t* out_confirm_title = nullptr;
+static lv_obj_t* out_confirm_body = nullptr;
+static uint8_t out_confirm_ch = 0;
 static uint32_t out_confirm_until_ms = 0;
 static RailCard main_card[2];
 static RailCard detail_card;
@@ -252,6 +272,7 @@ static uint8_t detail_channel = 0;
 static int8_t detail_styled_channel = -1;
 static bool detail_chart_dirty = true;
 static OutputCommand out_cmd = {};
+static OutputStates out_state = {{output_ctl::ChState::Unknown, output_ctl::ChState::Unknown}, 0};
 static DashNotice dash_notice = {};
 
 static lv_obj_t* detail_graph_panel = nullptr;
@@ -431,7 +452,6 @@ void settings_action_refresh_event_cb(lv_event_t* e);
 bool i2cAddressResponds(uint8_t address);
 void printLogStatus();
 void refreshDashboard(bool force);
-void main_output_toggle_event_cb(lv_event_t* e);
 bool limitWrite(uint8_t ch, uint16_t mA, char* why, size_t why_len);
 void limitEditorClose();
 
@@ -631,8 +651,6 @@ void set_active_screen(UiScreen screen) {
 
 const char* setupFieldLabel(SetupField field) {
   switch (field) {
-    case SetupField::Output:
-      return "Output Enable";
     case SetupField::Ch1CurrentLimit:
       return "CH1 Current Limit (I_max)";
     case SetupField::Ch2CurrentLimit:
@@ -642,22 +660,7 @@ const char* setupFieldLabel(SetupField field) {
   }
 }
 
-bool parseOutputState(const char* payload, bool* enabled_out) {
-  if (payload == nullptr || enabled_out == nullptr) return false;
-  const char* text = payload;
-  if (strncmp(text, "OUTPUT ", 7) == 0) {
-    text += 7;
-  }
-  if (strncmp(text, "ON", 2) == 0) {
-    *enabled_out = true;
-    return true;
-  }
-  if (strncmp(text, "OFF", 3) == 0) {
-    *enabled_out = false;
-    return true;
-  }
-  return false;
-}
+void outputReplyReceived(disp_link_slave::ControlKind kind, const char* text);
 
 bool parseIlimPayload(const char* payload, char* channel_out, size_t channel_len, uint16_t* limit_mA_out) {
   if (payload == nullptr || channel_out == nullptr || channel_len == 0 || limit_mA_out == nullptr) {
@@ -695,13 +698,6 @@ void limitReportReceived(uint8_t ch, uint16_t mA) {
 void applySetupAck(const char* ack_payload) {
   if (ack_payload == nullptr || ack_payload[0] == '\0') return;
 
-  bool output_enabled = false;
-  if (parseOutputState(ack_payload, &output_enabled)) {
-    setup_binding.output_enabled = output_enabled;
-    setup_binding.have_output = true;
-    return;
-  }
-
   char channel[8] = {0};
   uint16_t limit_mA = 0;
   if (parseIlimPayload(ack_payload, channel, sizeof(channel), &limit_mA)) {
@@ -717,7 +713,7 @@ void applySetupAck(const char* ack_payload) {
 }
 
 void applySetupEvent(const char* evt_payload) {
-  // Reuse ACK parser for mirrored payloads (e.g. "OUTPUT ON", "ILIM CH1 3000 mA").
+  // Reuse ACK parser for mirrored payloads (e.g. "ILIM CH1 3000 mA").
   applySetupAck(evt_payload);
 }
 
@@ -769,9 +765,7 @@ void refreshSetupScreenLabels() {
   lv_label_set_text(lbl_setup_param, setupFieldLabel(setup_binding.selected));
 
   char value_buf[48];
-  if (setup_binding.selected == SetupField::Output) {
-    snprintf(value_buf, sizeof(value_buf), "< %s >", setup_binding.output_enabled ? "ON" : "OFF");
-  } else if (setup_binding.selected == SetupField::Ch1CurrentLimit) {
+  if (setup_binding.selected == SetupField::Ch1CurrentLimit) {
     snprintf(value_buf, sizeof(value_buf), "< %.3f A >", setup_binding.ch1_limit_mA / 1000.0f);
   } else {
     snprintf(value_buf, sizeof(value_buf), "< %.3f A >", setup_binding.ch2_limit_mA / 1000.0f);
@@ -786,12 +780,11 @@ void refreshSetupScreenLabels() {
   char list_buf[360];
   snprintf(list_buf,
            sizeof(list_buf),
-           "%c Output Enable                 %s %s\n"
+           "  Outputs (read-only)            CH1 %s  CH2 %s\n"
            "%c CH1 Current Limit (I_max)      %.3f A %s\n"
            "%c CH2 Current Limit (I_max)      %.3f A %s",
-           setup_binding.selected == SetupField::Output ? '>' : ' ',
-           setup_binding.output_enabled ? "ON " : "OFF",
-           setup_binding.have_output ? "" : "(pending)",
+           output_ctl::stateName(out_state.ch[0]),
+           output_ctl::stateName(out_state.ch[1]),
            setup_binding.selected == SetupField::Ch1CurrentLimit ? '>' : ' ',
            setup_binding.ch1_limit_mA / 1000.0f,
            ch1_note,
@@ -828,10 +821,6 @@ void setupSelectDelta(int8_t delta) {
 }
 
 void setupAdjustDelta(int32_t delta_mA) {
-  if (setup_binding.selected == SetupField::Output) {
-    setup_binding.output_enabled = !setup_binding.output_enabled;
-    return;
-  }
   if (setup_binding.selected == SetupField::Ch1CurrentLimit) {
     const int32_t next = clamp_i32(static_cast<int32_t>(setup_binding.ch1_limit_mA) + delta_mA, 0, kSetupCh1LimitMax_mA);
     setup_binding.ch1_limit_mA = static_cast<uint16_t>(next);
@@ -864,15 +853,18 @@ void updateSetupBindingsFromUdi() {
       case disp_link_slave::ControlKind::Ack:
         if (echo) Serial.printf("udi ack: %s\n", line.text[0] ? line.text : "(empty)");
         applySetupAck(line.text);
+        outputReplyReceived(line.kind, line.text);
         break;
       case disp_link_slave::ControlKind::Err:
         if (echo) Serial.printf("udi err: %s\n", line.text[0] ? line.text : "(empty)");
         applySetupError(line.text);
         ilim::onErr(limit_tx, line.text);  // claims only ILIM errors; others stay unrelated
+        outputReplyReceived(line.kind, line.text);
         break;
       case disp_link_slave::ControlKind::Evt:
         if (echo) Serial.printf("udi evt: %s\n", line.text[0] ? line.text : "(empty)");
         applySetupEvent(line.text);
+        outputReplyReceived(line.kind, line.text);
         break;
     }
   }
@@ -1061,7 +1053,7 @@ void refreshSettingsScreenLabels(bool force) {
   lv_label_set_text(lbl_settings_hint, settings_state.hint);
 
   const DisplayTelemetry t = get_display_telemetry();
-  const bool link_live = demo_mode || (t.last_rx_ms != 0 && (now_ms - t.last_rx_ms) <= 1500);
+  const bool link_live = demo_mode || (t.last_rx_ms != 0 && (now_ms - t.last_rx_ms) <= kLinkStaleMs);
   char body[420];
 
   if (settings_state.selected == SettingsMenu::System) {
@@ -1246,34 +1238,12 @@ void handleSetupEncoderPress() {
     return;
   }
 
-  bool sent = false;
-  if (setup_binding.selected == SetupField::Output) {
-    if (limit_tx.state != ilim::TxState::Idle) {
-      strncpy(setup_binding.last_error, "ILIM write unresolved - wait before changing OUTPUT",
-              sizeof(setup_binding.last_error) - 1);
-      setup_binding.last_error[sizeof(setup_binding.last_error) - 1] = '\0';
-      setup_binding.editing = false;
-      refreshSetupScreenLabels();
-      return;
-    }
-    sent = disp_link_slave::sendCommand(setup_binding.output_enabled ? "OUTPUT ON" : "OUTPUT OFF");
-  } else {
-    // Same transaction as the Iset editor: one tracked write, confirmed only by a matching reply.
-    const bool ch1 = setup_binding.selected == SetupField::Ch1CurrentLimit;
-    char why[sizeof(setup_binding.last_error)];
-    sent = limitWrite(ch1 ? 0u : 1u,
-                      ch1 ? setup_binding.ch1_limit_mA : setup_binding.ch2_limit_mA,
-                      why, sizeof(why));
-    if (!sent) {
-      strncpy(setup_binding.last_error, why, sizeof(setup_binding.last_error) - 1);
-      setup_binding.last_error[sizeof(setup_binding.last_error) - 1] = '\0';
-      setup_binding.editing = false;
-      refreshSetupScreenLabels();
-      return;
-    }
-  }
-  if (!sent) {
-    strncpy(setup_binding.last_error, "link not ready", sizeof(setup_binding.last_error) - 1);
+  // Same transaction as the Iset editor: one tracked write, confirmed only by a matching reply.
+  const bool ch1 = setup_binding.selected == SetupField::Ch1CurrentLimit;
+  char why[sizeof(setup_binding.last_error)];
+  if (!limitWrite(ch1 ? 0u : 1u, ch1 ? setup_binding.ch1_limit_mA : setup_binding.ch2_limit_mA,
+                  why, sizeof(why))) {
+    strncpy(setup_binding.last_error, why, sizeof(setup_binding.last_error) - 1);
     setup_binding.last_error[sizeof(setup_binding.last_error) - 1] = '\0';
   }
   setup_binding.editing = false;
@@ -1713,6 +1683,8 @@ constexpr int kBackBtnW = 110;
 constexpr int kBackBtnH = 44;
 constexpr int kOutBtnW = 240;
 constexpr int kOutBtnH = 46;
+constexpr int kChBtnW = 176;
+constexpr int kStopBtnDetailW = 108;
 constexpr int kNavBtnW = 200;
 constexpr int kNavBtnH = 52;
 constexpr int kCardW = 388;
@@ -1725,14 +1697,14 @@ constexpr int kHdrBtnH = 44;
 constexpr int kMicroChBtnW = 56;
 constexpr int kMicroBackW = 110;
 static_assert(kBackBtnW >= kTouchMinPx && kBackBtnH >= kTouchMinPx, "Back button below 44x44");
-static_assert(kOutBtnW >= kTouchMinPx && kOutBtnH >= kTouchMinPx, "OUTPUT button below 44x44");
+static_assert(kOutBtnW >= kTouchMinPx && kOutBtnH >= kTouchMinPx, "STOP ALL button below 44x44");
+static_assert(kChBtnW >= kTouchMinPx && kStopBtnDetailW >= kTouchMinPx, "Detail output buttons below 44x44");
 static_assert(kNavBtnW >= kTouchMinPx && kNavBtnH >= kTouchMinPx, "Nav button below 44x44");
 static_assert(kCardW >= kTouchMinPx && kCardH >= kTouchMinPx, "Channel card below 44x44");
 static_assert(kMicroBtnW >= kTouchMinPx && kMicroBtnH >= kTouchMinPx, "Micro button below 44x44");
 static_assert(kMicroChBtnW >= kTouchMinPx && kHdrBtnH >= kTouchMinPx, "Micro CH button below 44x44");
 static_assert(kMicroBackW >= kTouchMinPx && kHdrBtnH >= kTouchMinPx, "Micro Back button below 44x44");
 
-constexpr uint8_t kStatusEnabledAny = 0xC0u;  // CH1 | CH2 enabled bits
 constexpr uint8_t kTripOvp = telemetry_validity::kTripOvp;
 constexpr uint8_t kTripOcp = telemetry_validity::kTripOcp;
 constexpr uint8_t kTripOtp = telemetry_validity::kTripOtp;
@@ -1885,46 +1857,120 @@ void dash_open_micro_cb(lv_event_t* /*e*/) {
   openMicroView(detail_channel);
 }
 
-// Shared OUTPUT state from the status byte plus the readings the host's enabled bits depend on.
-telemetry_validity::OutputState outputStateFor(const DisplayTelemetry& t, LinkState link) {
-  return telemetry_validity::outputStateOf(t.has_extended && link != LinkState::Unknown, t.status,
-                                           kStatusEnabledAny, t.last_v12_mV, t.last_i12_mA,
-                                           t.last_v3v3_mV, t.last_i3v3_mA);
+const char* const kChName[2] = {"CH1", "CH2"};
+
+bool outputLinkLive(uint32_t now_ms) {
+  return linkStateOf(get_display_telemetry(), now_ms, nullptr) == LinkState::Live;
 }
 
-void sendOutputCommand(bool turn_on) {
-  const uint32_t now_ms = millis();
-  const auto link = disp_link_slave::commandSnapshot();
-  if (limit_tx.state != ilim::TxState::Idle) {
-    postNotice("OUTPUT: ILIM write unresolved - wait", UiTheme::kAccentWarn, now_ms);
-    refreshDashboard(true);
-    return;
+bool limitWriteOpen() { return limit_tx.state != ilim::TxState::Idle; }
+
+void applyOutputReport(const output_ctl::Report& r) {
+  for (int k = 0; k < 2; ++k) {
+    if (r.has[k]) out_state.ch[k] = r.state[k];
   }
-  if (!disp_link_slave::sendCommand(turn_on ? "OUTPUT ON" : "OUTPUT OFF")) {
-    postNotice("OUTPUT: link not ready - command not sent", UiTheme::kAccentWarn, now_ms);
+}
+
+// One tracked output command. STOP ALL is never blocked by a pending command: it replaces it.
+bool sendOutputCommand(output_ctl::Cmd cmd, uint8_t ch) {
+  const uint32_t now_ms = millis();
+  const char* text = output_ctl::commandText(cmd, ch);
+  if (text == nullptr) return false;
+  if (!disp_link_slave::sendCommand(text)) {
+    char msg[80];
+    snprintf(msg, sizeof(msg), "%s NOT SENT - link not ready", text);
+    postNotice(msg, UiTheme::kError, now_ms);
     refreshDashboard(true);
-    return;
+    return false;
   }
   out_cmd.pending = true;
+  out_cmd.cmd = cmd;
+  out_cmd.ch = ch;
   out_cmd.sent_ms = now_ms;
-  out_cmd.ack_at_send = link.ack_count;
-  out_cmd.err_at_send = link.err_count;
   refreshDashboard(true);
+  return true;
 }
 
-// OFF is one tap and stays available when the state is unknown; ON must be confirmed in
-// the dialog because it energizes both rails, and is only offered from a proven OFF.
-void main_output_toggle_event_cb(lv_event_t* /*e*/) {
-  using telemetry_validity::OutputTap;
+// Every ACK/ERR/EVT line arrives here in order. State-bearing lines update the host-reported
+// channel state; only the pending command's own ACK/ERR resolves it (a GET OUTPUT reply never does).
+void outputReplyReceived(disp_link_slave::ControlKind kind, const char* text) {
+  using disp_link_slave::ControlKind;
+  if (text == nullptr) return;
+  const bool is_err = kind == ControlKind::Err;
+  output_ctl::Report r = {};
+  if (is_err ? output_ctl::parseErrReport(text, r) : output_ctl::parseReport(text, r)) {
+    applyOutputReport(r);
+  }
+  if (!out_cmd.pending || kind == ControlKind::Evt) return;
+  const output_ctl::Reply m = output_ctl::matchReply(out_cmd.cmd, out_cmd.ch, is_err, text);
+  if (m == output_ctl::Reply::Unrelated) return;
+  out_cmd.pending = false;
+  char msg[80];
+  if (m == output_ctl::Reply::Err) {
+    snprintf(msg, sizeof(msg), "ERR %.70s", text);
+    postNotice(msg, UiTheme::kError, millis());
+  } else {
+    // An ACK is the commanded state; the rail cards show what is measured.
+    snprintf(msg, sizeof(msg), "ACK %s - check measured V/I",
+             output_ctl::commandText(out_cmd.cmd, out_cmd.ch));
+    postNotice(msg, UiTheme::kAccentOk, millis());
+  }
+}
+
+// Host-reported state is trusted only over a live link; otherwise it reverts to UNKNOWN and is
+// re-read with GET OUTPUT. The periodic re-read also catches a host reset (outputs boot OFF).
+void serviceOutputState(uint32_t now_ms) {
+  using output_ctl::ChState;
+  if (out_cmd.pending && (now_ms - out_cmd.sent_ms) > kOutputAckTimeoutMs) {
+    out_cmd.pending = false;
+    if (out_cmd.cmd == output_ctl::Cmd::StopAll) {
+      out_state.ch[0] = out_state.ch[1] = ChState::Unknown;
+    } else {
+      out_state.ch[out_cmd.ch] = ChState::Unknown;
+    }
+    out_state.last_get_ms = 0;
+    char msg[80];
+    snprintf(msg, sizeof(msg), "%s: no ACK - state UNKNOWN",
+             output_ctl::commandText(out_cmd.cmd, out_cmd.ch));
+    postNotice(msg, UiTheme::kAccentWarn, now_ms);
+  }
+  if (!outputLinkLive(now_ms)) {
+    out_state.ch[0] = out_state.ch[1] = ChState::Unknown;
+    out_state.last_get_ms = 0;
+    return;
+  }
+  if (out_cmd.pending) return;
+  const bool unknown = out_state.ch[0] == ChState::Unknown || out_state.ch[1] == ChState::Unknown;
+  const uint32_t period = unknown ? kOutputGetRetryMs : kOutputGetPeriodMs;
+  if (out_state.last_get_ms != 0 && (now_ms - out_state.last_get_ms) < period) return;
+  out_state.last_get_ms = now_ms ? now_ms : 1u;
+  disp_link_slave::sendCommand("GET OUTPUT");
+}
+
+// STOP ALL: one tap, in every link state, never blocked by a pending command or ILIM write.
+void stop_all_event_cb(lv_event_t* /*e*/) {
+  setHidden(out_confirm_layer, true);
+  sendOutputCommand(output_ctl::Cmd::StopAll, 0);
+}
+
+// Detail channel button: OFF is one tap (also from UNKNOWN); ON opens a confirmation and is only
+// offered from a host-reported OFF.
+void channel_output_event_cb(lv_event_t* /*e*/) {
+  using output_ctl::ChTap;
   const uint32_t now_ms = millis();
-  const DisplayTelemetry t = get_display_telemetry();
-  const LinkState link = linkStateOf(t, now_ms, nullptr);
-  const OutputTap action = telemetry_validity::outputTapAction(
-      link == LinkState::Live, out_cmd.pending || limit_tx.state != ilim::TxState::Idle,
-      outputStateFor(t, link));
-  if (action == OutputTap::RequestOff) {
-    sendOutputCommand(false);
-  } else if (action == OutputTap::OpenOnConfirm) {
+  const uint8_t ch = detail_channel;
+  const ChTap action = output_ctl::channelTapAction(outputLinkLive(now_ms), out_cmd.pending,
+                                                    limitWriteOpen(), out_state.ch[ch]);
+  if (action == ChTap::RequestOff) {
+    sendOutputCommand(output_ctl::Cmd::ChOff, ch);
+  } else if (action == ChTap::OpenOnConfirm) {
+    out_confirm_ch = ch;
+    char buf[96];
+    snprintf(buf, sizeof(buf), "TURN %s ON?", kChName[ch]);
+    setLabel(out_confirm_title, buf);
+    snprintf(buf, sizeof(buf), "%s (%s) will switch ON.\n%s is not changed.", kRails[ch].name,
+             kChName[ch], kChName[ch ^ 1u]);
+    setLabel(out_confirm_body, buf);
     out_confirm_until_ms = now_ms + kOutputConfirmMs;
     setHidden(out_confirm_layer, false);
   }
@@ -1936,22 +1982,16 @@ void output_confirm_cancel_cb(lv_event_t* /*e*/) {
 
 void output_confirm_ok_cb(lv_event_t* /*e*/) {
   setHidden(out_confirm_layer, true);
-  if (out_cmd.pending) return;
   const uint32_t now_ms = millis();
-  const DisplayTelemetry t = get_display_telemetry();
-  const LinkState link = linkStateOf(t, now_ms, nullptr);
-  if (link != LinkState::Live) {
-    postNotice("OUTPUT ON cancelled - link not live", UiTheme::kAccentWarn, now_ms);
+  const uint8_t ch = out_confirm_ch;
+  if (!output_ctl::channelOnStillAllowed(outputLinkLive(now_ms), out_cmd.pending, limitWriteOpen(),
+                                         out_state.ch[ch])) {
+    char msg[64];
+    snprintf(msg, sizeof(msg), "%s ON cancelled - state changed", kChName[ch]);
+    postNotice(msg, UiTheme::kAccentWarn, now_ms);
     return;
   }
-  const telemetry_validity::OutputState state = outputStateFor(t, link);
-  if (!telemetry_validity::outputOnStillAllowed(true, false, state)) {
-    if (state == telemetry_validity::OutputState::Unknown) {
-      postNotice("OUTPUT ON cancelled - output state unknown", UiTheme::kAccentWarn, now_ms);
-    }
-    return;
-  }
-  sendOutputCommand(true);
+  sendOutputCommand(output_ctl::Cmd::ChOn, ch);
 }
 
 void createTopBar(lv_obj_t* parent, bool detail, TopBar& bar) {
@@ -1972,14 +2012,26 @@ void createTopBar(lv_obj_t* parent, bool detail, TopBar& bar) {
     makeChip(parent, 226, 10, 200, 32, &lv_font_montserrat_20, bar.link);
   }
 
-  // The one shared OUTPUT control; it affects both channels together on every screen.
-  bar.out_btn = makeButton(parent, 552, 3, kOutBtnW, kOutBtnH, UiTheme::kPanelSoft,
-                           UiTheme::kBorder, 2, 8);
-  lv_obj_add_event_cb(bar.out_btn, main_output_toggle_event_cb, LV_EVENT_CLICKED, nullptr);
-  bar.out_main = makeLabel(bar.out_btn, 0, 1, kOutBtnW - 4, 22, "OUTPUT ?",
-                           &lv_font_montserrat_20, UiTheme::kTextPrimary, LV_TEXT_ALIGN_CENTER);
-  bar.out_sub = makeLabel(bar.out_btn, 0, 22, kOutBtnW - 4, 18, "BOTH CHANNELS",
-                          &lv_font_montserrat_16, UiTheme::kTextMuted, LV_TEXT_ALIGN_CENTER);
+  // Main: STOP ALL only (#128). Detail: this channel's ON/OFF plus STOP ALL.
+  if (detail) {
+    bar.ch_btn = makeButton(parent, 500, 3, kChBtnW, kOutBtnH, UiTheme::kPanelSoft, UiTheme::kBorder, 2, 8);
+    lv_obj_add_event_cb(bar.ch_btn, channel_output_event_cb, LV_EVENT_CLICKED, nullptr);
+    bar.ch_main = makeLabel(bar.ch_btn, 0, 1, kChBtnW - 4, 22, "CH ?", &lv_font_montserrat_20,
+                            UiTheme::kTextPrimary, LV_TEXT_ALIGN_CENTER);
+    bar.ch_sub = makeLabel(bar.ch_btn, 0, 22, kChBtnW - 4, 18, "", &lv_font_montserrat_16,
+                           UiTheme::kTextMuted, LV_TEXT_ALIGN_CENTER);
+    bar.stop_btn = makeButton(parent, 684, 3, kStopBtnDetailW, kOutBtnH, UiTheme::kPanelSoft,
+                              UiTheme::kError, 2, 8);
+    bar.stop_main = makeLabel(bar.stop_btn, 0, 0, kStopBtnDetailW - 4, 42, "STOP ALL",
+                              &lv_font_montserrat_20, UiTheme::kTextPrimary, LV_TEXT_ALIGN_CENTER);
+  } else {
+    bar.stop_btn = makeButton(parent, 552, 3, kOutBtnW, kOutBtnH, UiTheme::kPanelSoft, UiTheme::kError, 2, 8);
+    bar.stop_main = makeLabel(bar.stop_btn, 0, 1, kOutBtnW - 4, 22, "STOP ALL", &lv_font_montserrat_20,
+                              UiTheme::kTextPrimary, LV_TEXT_ALIGN_CENTER);
+    bar.stop_sub = makeLabel(bar.stop_btn, 0, 22, kOutBtnW - 4, 18, "CH1 ?  CH2 ?", &lv_font_montserrat_16,
+                             UiTheme::kTextMuted, LV_TEXT_ALIGN_CENTER);
+  }
+  lv_obj_add_event_cb(bar.stop_btn, stop_all_event_cb, LV_EVENT_CLICKED, nullptr);
 
   // Info strip: CrowPanel uptime stands in until a time source exists (WiFi time is a later PR).
   makeBox(parent, 0, 52, kDisplayWidth, 28, UiTheme::kInfoStrip, UiTheme::kBorder, 0, 0);
@@ -2104,11 +2156,10 @@ void createOutputConfirm() {
   out_confirm_layer = scrim;
 
   lv_obj_t* dlg = makeBox(scrim, 140, 124, 520, 232, UiTheme::kPanel, UiTheme::kAccentWarn, 3, 12);
-  makeLabel(dlg, 0, 14, 514, 36, "TURN OUTPUT ON?", &lv_font_montserrat_28,
-            UiTheme::kTextPrimary, LV_TEXT_ALIGN_CENTER);
-  makeLabel(dlg, 16, 62, 482, 60,
-            "Both channels will switch ON together:\n+5V Supply and +3.3V Supply",
-            &lv_font_montserrat_20, UiTheme::kTextMuted, LV_TEXT_ALIGN_CENTER);
+  out_confirm_title = makeLabel(dlg, 0, 14, 514, 36, "TURN CH? ON?", &lv_font_montserrat_28,
+                                UiTheme::kTextPrimary, LV_TEXT_ALIGN_CENTER);
+  out_confirm_body = makeLabel(dlg, 16, 62, 482, 60, "", &lv_font_montserrat_20, UiTheme::kTextMuted,
+                               LV_TEXT_ALIGN_CENTER);
 
   lv_obj_t* cancel = makeButton(dlg, 16, 142, 236, 64, UiTheme::kPanelSoft, UiTheme::kTextMuted, 2, 8);
   lv_obj_add_event_cb(cancel, output_confirm_cancel_cb, LV_EVENT_CLICKED, nullptr);
@@ -3048,6 +3099,7 @@ struct RailData {
   bool sensor_na;  // host sent the rail but reported no valid measurement (sentinel)
   bool state_known;
   bool enabled;
+  output_ctl::ChState cmd;  // host-reported (commanded) state; not a measurement
   uint8_t trip_flags;
   bool have_limit;
   uint8_t limit_flag;  // kLimitConfirmed / kLimitRefreshing / kLimitPending / kLimitUnconfirmed
@@ -3083,6 +3135,7 @@ void fillLimit(RailData& d, int ch) {
 RailData railData(int ch, const DisplayTelemetry& t, LinkState link) {
   RailData d = {};
   const bool frame = (link != LinkState::Unknown);
+  d.cmd = out_state.ch[ch];
   d.state_known = frame && t.has_extended;
   if (ch == 0) {
     d.v_mV = t.last_v12_mV;
@@ -3130,7 +3183,12 @@ RailStatus railStatus(const RailData& d, LinkState link, char* note_buf, size_t 
   }
   // Enabled/CV bits need a valid voltage on the host, so OUTPUT OFF would be a guess here.
   if (d.sensor_na) return {"SENSOR N/A", "Host has no valid V/I reading", UiTheme::kAccentWarn};
-  if (!d.enabled) return {"OUTPUT OFF", "Output off or rail below min V", UiTheme::kUnknown};
+  // The enabled bit is "commanded ON and V above min"; the host-reported state says which half failed.
+  if (d.cmd == output_ctl::ChState::Unknown) {
+    return {"OUTPUT ?", "Waiting for host GET OUTPUT reply", UiTheme::kUnknown};
+  }
+  if (d.cmd == output_ctl::ChState::Off) return {"OUTPUT OFF", "Host reports channel OFF", UiTheme::kUnknown};
+  if (!d.enabled) return {"ON - RAIL LOW", "Commanded ON; V below min", UiTheme::kAccentWarn};
   if (!d.have_limit) return {"ON - LIMIT UNKNOWN", "No confirmed Iset yet", UiTheme::kUnknown};
   if (d.limit_mA == 0u) return {"LIMIT 0.000 A", "Zero-limit meaning unverified", UiTheme::kAccentWarn};
   if (d.i_mA >= static_cast<int32_t>(d.limit_mA)) {
@@ -3220,48 +3278,67 @@ void setLinkChip(Chip& chip, LinkState link, uint32_t age_ms) {
   }
 }
 
-void refreshTopBar(TopBar& b, const DisplayTelemetry& t, LinkState link, uint32_t age_ms) {
-  setLinkChip(b.link, link, age_ms);
+void setBtnEnabled(lv_obj_t* btn, bool enabled) {
+  if (!btn || enabled != lv_obj_has_state(btn, LV_STATE_DISABLED)) return;
+  if (enabled) lv_obj_clear_state(btn, LV_STATE_DISABLED);
+  else lv_obj_add_state(btn, LV_STATE_DISABLED);
+}
 
-  // Output state needs the status byte and real readings on both rails; it is never inferred
-  // from current, and zero enabled bits alone do not prove OFF.
-  using telemetry_validity::OutputState;
-  const OutputState state = outputStateFor(t, link);
-  const bool on = state == OutputState::On;
-  const char* main_txt = "OUTPUT ?";
-  const char* sub_txt = "BOTH CHANNELS";
-  uint8_t style = 0;  // 0 disabled, 1 pending/unknown, 2 on, 3 off
-  bool clickable = false;
+// STOP ALL is always tappable. Red while any channel may be ON (ON or UNKNOWN).
+void refreshStopButton(TopBar& b) {
+  using output_ctl::ChState;
+  if (b.stop_sub) {
+    char sub[32];
+    if (out_cmd.pending && out_cmd.cmd == output_ctl::Cmd::StopAll) {
+      strcpy(sub, "STOP sent - waiting");
+    } else {
+      output_ctl::formatSummary(sub, sizeof(sub), out_state.ch[0], out_state.ch[1]);
+    }
+    setLabel(b.stop_sub, sub);
+  }
+  const uint8_t style = (out_state.ch[0] == ChState::Off && out_state.ch[1] == ChState::Off) ? 2 : 1;
+  if (b.stop_mode != style) {
+    b.stop_mode = style;
+    lv_obj_set_style_bg_color(b.stop_btn, lv_color_hex(style == 1 ? 0x4A1E22 : UiTheme::kPanelSoft), LV_PART_MAIN);
+    lv_obj_set_style_border_color(b.stop_btn, lv_color_hex(style == 1 ? UiTheme::kError : UiTheme::kTextMuted),
+                                  LV_PART_MAIN);
+  }
+}
+
+// Detail only. Shows the host-reported (commanded) state of the selected channel; UNKNOWN is "?".
+void refreshChannelButton(TopBar& b, LinkState link) {
+  using output_ctl::ChState;
+  using output_ctl::ChTap;
+  if (!b.ch_btn) return;
+  const uint8_t ch = detail_channel;
+  const ChState s = out_state.ch[ch];
+  const ChTap action = output_ctl::channelTapAction(link == LinkState::Live, out_cmd.pending,
+                                                    limitWriteOpen(), s);
+  char main_txt[16];
+  snprintf(main_txt, sizeof(main_txt), "%s %s", kChName[ch], output_ctl::stateName(s));
+  const char* sub = "";
+  uint8_t style = 0;  // 0 no control, 1 pending/unknown, 2 on, 3 off
   if (out_cmd.pending) {
-    main_txt = state == OutputState::Unknown ? "OUTPUT ?" : (on ? "OUTPUT ON" : "OUTPUT OFF");
-    sub_txt = "sent - waiting";
-    style = 1;
-  } else if (limit_tx.state != ilim::TxState::Idle && link == LinkState::Live) {
-    main_txt = state == OutputState::Unknown ? "OUTPUT ?" : (on ? "OUTPUT ON" : "OUTPUT OFF");
-    sub_txt = "ILIM write pending";
+    sub = "sent - waiting";
     style = 1;
   } else if (link == LinkState::Demo) {
-    main_txt = "OUTPUT (DEMO)";
-    sub_txt = "demo - no control";
-  } else if (link == LinkState::Unknown) {
-    sub_txt = "no link - no control";
-  } else if (link == LinkState::Stale) {
-    main_txt = state == OutputState::Unknown ? "OUTPUT ?" : (on ? "OUTPUT ON ?" : "OUTPUT OFF ?");
-    sub_txt = "stale - no control";
-  } else if (state == OutputState::Unknown) {
-    sub_txt = "unknown - tap = OFF";
-    style = 1;
-    clickable = true;
+    sub = "demo - no control";
+  } else if (link != LinkState::Live) {
+    sub = (link == LinkState::Stale) ? "stale - no control" : "no link - no control";
+  } else if (action == ChTap::RequestOff) {
+    sub = (s == ChState::On) ? "tap to turn OFF" : "unknown - tap OFF";
+    style = (s == ChState::On) ? 2 : 1;
+  } else if (action == ChTap::OpenOnConfirm) {
+    sub = "tap to turn ON";
+    style = 3;
   } else {
-    main_txt = on ? "OUTPUT ON" : "OUTPUT OFF";
-    sub_txt = on ? "BOTH - tap to turn OFF" : "BOTH - tap to turn ON";
-    style = on ? 2 : 3;
-    clickable = true;
+    sub = "ILIM write pending";
+    style = 1;
   }
-  setLabel(b.out_main, main_txt);
-  setLabel(b.out_sub, sub_txt);
-  if (b.out_mode != style) {
-    b.out_mode = style;
+  setLabel(b.ch_main, main_txt);
+  setLabel(b.ch_sub, sub);
+  if (b.ch_mode != style) {
+    b.ch_mode = style;
     uint32_t bg = UiTheme::kPanelSoft;
     uint32_t border = UiTheme::kBorder;
     uint32_t text = UiTheme::kTextPrimary;
@@ -3272,14 +3349,18 @@ void refreshTopBar(TopBar& b, const DisplayTelemetry& t, LinkState link, uint32_
       bg = 0x1E4A33;
     }
     if (style == 3) border = UiTheme::kTextMuted;
-    lv_obj_set_style_bg_color(b.out_btn, lv_color_hex(bg), LV_PART_MAIN);
-    lv_obj_set_style_border_color(b.out_btn, lv_color_hex(border), LV_PART_MAIN);
-    lv_obj_set_style_text_color(b.out_main, lv_color_hex(text), LV_PART_MAIN);
+    lv_obj_set_style_bg_color(b.ch_btn, lv_color_hex(bg), LV_PART_MAIN);
+    lv_obj_set_style_border_color(b.ch_btn, lv_color_hex(border), LV_PART_MAIN);
+    lv_obj_set_style_text_color(b.ch_main, lv_color_hex(text), LV_PART_MAIN);
   }
-  if (clickable == lv_obj_has_state(b.out_btn, LV_STATE_DISABLED)) {
-    if (clickable) lv_obj_clear_state(b.out_btn, LV_STATE_DISABLED);
-    else lv_obj_add_state(b.out_btn, LV_STATE_DISABLED);
-  }
+  setBtnEnabled(b.ch_btn, action != ChTap::None);
+}
+
+void refreshTopBar(TopBar& b, const DisplayTelemetry& t, LinkState link, uint32_t age_ms) {
+  setLinkChip(b.link, link, age_ms);
+
+  refreshStopButton(b);
+  refreshChannelButton(b, link);
 
   char tb[32];
   const uint32_t up_s = millis() / 1000UL;
@@ -3298,23 +3379,6 @@ void refreshTopBar(TopBar& b, const DisplayTelemetry& t, LinkState link, uint32_
     lv_obj_set_style_text_color(b.notice, lv_color_hex(dash_notice.color), LV_PART_MAIN);
   }
   setHidden(b.notice, !dash_notice.active);
-}
-
-// Shared OUTPUT command bookkeeping: a failure or missing ACK is shown; success is only claimed by telemetry.
-void serviceOutputCommand(uint32_t now_ms) {
-  if (!out_cmd.pending) return;
-  const auto c = disp_link_slave::commandSnapshot();
-  if (c.err_count != out_cmd.err_at_send) {
-    out_cmd.pending = false;
-    char msg[80];
-    snprintf(msg, sizeof(msg), "OUTPUT ERR: %.60s", c.last_err[0] ? c.last_err : "(no text)");
-    postNotice(msg, UiTheme::kError, now_ms);
-  } else if (c.ack_count != out_cmd.ack_at_send && strncmp(c.last_ack, "OUTPUT", 6) == 0) {
-    out_cmd.pending = false;
-  } else if ((now_ms - out_cmd.sent_ms) > kOutputAckTimeoutMs) {
-    out_cmd.pending = false;
-    postNotice("OUTPUT: no ACK from host - state unconfirmed", UiTheme::kAccentWarn, now_ms);
-  }
 }
 
 // Host-confirmed limits come only from GET ILIM / ILIM ACK+EVT. Ask for any that are missing or
@@ -3476,24 +3540,22 @@ void refreshDashboard(bool force) {
   const DisplayTelemetry t = get_display_telemetry();
   uint32_t age_ms = 0;
   const LinkState link = linkStateOf(t, now_ms, &age_ms);
-  serviceOutputCommand(now_ms);
   requestMissingLimits(link, now_ms);
   if (dash_notice.active && now_ms > dash_notice.until_ms) dash_notice.active = false;
 
   // The ON confirmation must not outlive the conditions it was opened under.
   if (out_confirm_layer && !lv_obj_has_flag(out_confirm_layer, LV_OBJ_FLAG_HIDDEN)) {
-    const telemetry_validity::OutputState state = outputStateFor(t, link);
-    if (link != LinkState::Live) {
+    const uint8_t ch = out_confirm_ch;
+    const char* why = nullptr;
+    if (link != LinkState::Live) why = "link not live";
+    else if (out_state.ch[ch] != output_ctl::ChState::Off) why = "state no longer OFF";
+    else if (!output_ctl::channelOnStillAllowed(true, out_cmd.pending, limitWriteOpen(), out_state.ch[ch])) why = "busy";
+    else if (now_ms > out_confirm_until_ms) why = "confirmation timed out";
+    if (why) {
       setHidden(out_confirm_layer, true);
-      postNotice("OUTPUT ON cancelled - link not live", UiTheme::kAccentWarn, now_ms);
-    } else if (state == telemetry_validity::OutputState::Unknown) {
-      setHidden(out_confirm_layer, true);
-      postNotice("OUTPUT ON cancelled - output state unknown", UiTheme::kAccentWarn, now_ms);
-    } else if (!telemetry_validity::outputOnStillAllowed(true, out_cmd.pending, state)) {
-      setHidden(out_confirm_layer, true);
-    } else if (now_ms > out_confirm_until_ms) {
-      setHidden(out_confirm_layer, true);
-      postNotice("OUTPUT ON cancelled - confirmation timed out", UiTheme::kAccentWarn, now_ms);
+      char msg[64];
+      snprintf(msg, sizeof(msg), "%s ON cancelled - %s", kChName[ch], why);
+      postNotice(msg, UiTheme::kAccentWarn, now_ms);
     }
   }
   const RailData d[2] = {railData(0, t, link), railData(1, t, link)};
@@ -4470,13 +4532,30 @@ void printUdiLinkStatus() {
                 c.last_evt[0] ? c.last_evt : "--");
 }
 
-void sendUdiOutputCommand(bool enabled) {
-  const bool ok = disp_link_slave::sendCommand(enabled ? "OUTPUT ON" : "OUTPUT OFF");
-  if (!ok) {
+// Console aid: same tracked path as the touch UI, but without the ON confirmation (bench use only).
+void sendUdiOutputCommand(const String& arg) {
+  String a = arg;
+  a.trim();
+  a.toUpperCase();
+  output_ctl::Cmd cmd = output_ctl::Cmd::None;
+  uint8_t ch = 0;
+  if (a == "STOP" || a == "STOP ALL") {
+    cmd = output_ctl::Cmd::StopAll;
+  } else if (a.startsWith("CH1 ") || a.startsWith("CH2 ")) {
+    ch = (a[2] == '2') ? 1u : 0u;
+    const String v = a.substring(4);
+    if (v == "ON") cmd = output_ctl::Cmd::ChOn;
+    else if (v == "OFF") cmd = output_ctl::Cmd::ChOff;
+  }
+  if (cmd == output_ctl::Cmd::None) {
+    Serial.println("ERR UDI_OUTPUT: use CH1|CH2 ON|OFF or STOP");
+    return;
+  }
+  if (!sendOutputCommand(cmd, ch)) {
     Serial.println("ERR UDI_OUTPUT: link not ready");
     return;
   }
-  Serial.printf("ACK UDI_OUTPUT %s\n", enabled ? "ON" : "OFF");
+  Serial.printf("ACK UDI_OUTPUT %s sent (pending host reply)\n", output_ctl::commandText(cmd, ch));
 }
 
 void sendUdiCurrentLimitCommand(const String& channel, uint16_t limit_mA) {
@@ -4604,7 +4683,7 @@ void handleCommand(const String& rawLine) {
   line.trim();
   if (line.isEmpty()) return;
   if (line.equalsIgnoreCase("HELP")) {
-    Serial.println("Commands: HELP, PING, STATUS, RX, UDI_STATUS, UDI_OUTPUT <ON|OFF>, UDI_ILIM <CH1|CH2> <mA>, OTA, SCREEN <SPLASH|SETUP|MAIN|DETAIL1|DETAIL2|GRAPH|MICRO1|MICRO2|SETTINGS>, SPLASH <ON|OFF>, DEMO <ON|OFF>, TOUR <ON|OFF>, SETUP_ENC <ROT <n>|PRESS|LONG>, SETTINGS_ENC <ROT <n>|PRESS|LONG>, PROBE <pin> [ms], LOG_START, LOG_STOP, LOG_STATUS, LOG_CLEAR, LOG_DUMP_CSV [N]");
+    Serial.println("Commands: HELP, PING, STATUS, RX, UDI_STATUS, UDI_OUTPUT <CH1|CH2 ON|OFF|STOP>, UDI_ILIM <CH1|CH2> <mA>, OTA, SCREEN <SPLASH|SETUP|MAIN|DETAIL1|DETAIL2|GRAPH|MICRO1|MICRO2|SETTINGS>, SPLASH <ON|OFF>, DEMO <ON|OFF>, TOUR <ON|OFF>, SETUP_ENC <ROT <n>|PRESS|LONG>, SETTINGS_ENC <ROT <n>|PRESS|LONG>, PROBE <pin> [ms], LOG_START, LOG_STOP, LOG_STATUS, LOG_CLEAR, LOG_DUMP_CSV [N]");
     return;
   }
   if (line.equalsIgnoreCase("PING"))         { Serial.println("PONG"); return; }
@@ -4803,17 +4882,7 @@ void handleCommand(const String& rawLine) {
     return;
   }
   if (line.startsWith("UDI_OUTPUT") || line.startsWith("udi_output")) {
-    String arg = line.substring(10);
-    arg.trim();
-    if (arg.equalsIgnoreCase("ON")) {
-      sendUdiOutputCommand(true);
-      return;
-    }
-    if (arg.equalsIgnoreCase("OFF")) {
-      sendUdiOutputCommand(false);
-      return;
-    }
-    Serial.println("ERR UDI_OUTPUT: use ON|OFF");
+    sendUdiOutputCommand(line.substring(10));
     return;
   }
   if (line.startsWith("UDI_ILIM") || line.startsWith("udi_ilim")) {
@@ -4951,6 +5020,7 @@ void loop() {
   }
 
   updateSetupBindingsFromUdi();
+  serviceOutputState(now);
   serviceLimitLink();
   limitEditorRefresh();
   if (active_screen == UiScreen::Setup) {

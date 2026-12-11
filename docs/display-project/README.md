@@ -24,8 +24,8 @@ contract supersedes the earlier shared OUTPUT toggle: Main is STOP ALL only,
 each channel's Detail screen owns its ON/OFF, both channels may be on, and
 Setup cannot enable outputs. D9 remains separate. Unknown/error state must
 not appear as confirmed OFF, and command ACK is not measured rail-state
-evidence. Partial implementation remains parked pending reconciliation and
-bench verification; this paragraph does not claim the behavior is shipped.
+evidence. The panel side is implemented and build-verified (see the output
+control section of `crowpanel-screens-tracker.md`); bench evidence is pending.
 Automatic CV/CC indication is conditional on
 proven hardware behavior, not just a software threshold comparison.
 
