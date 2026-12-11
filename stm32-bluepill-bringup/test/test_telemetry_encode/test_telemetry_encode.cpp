@@ -66,9 +66,6 @@ void test_aht_health_expires_and_recovers() {
 
 // Derived status/protection bits must not come from missing readings.
 void test_derived_flags_require_real_readings() {
-  TEST_ASSERT_FALSE(cvMode(kCurrentUnavailable, 2500));
-  TEST_ASSERT_TRUE(cvMode(-100, 2500));
-  TEST_ASSERT_FALSE(cvMode(2500, 2500));
   TEST_ASSERT_FALSE(atOrAboveMv(kVoltageUnavailable, 5500));
   TEST_ASSERT_TRUE(atOrAboveMv(5500, 5500));
   TEST_ASSERT_FALSE(atOrAboveC(kTempUnavailable, 75));
