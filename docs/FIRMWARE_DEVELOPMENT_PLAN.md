@@ -600,9 +600,10 @@ Scope: runsheet Part G (output controls, #128) and Part H (dashboard evidence,
 `scripts\guarded-flash.ps1 -Target crowpanel -Action upload -Port COM6`
 (guard prechecks passed for ESP32-S3 MAC `80:B5:4E:E2:E4:08`).
 
-Part G was stopped at G8 per the runsheet stop rule: panel-reported state
-disagreed with meter state. Operator then chose pause-and-document only; G9-G11
-and all Part H steps are not captured in this run.
+Operator correction: G8 is PASS. The earlier mismatch entry came from a wrong
+answer during logging; the operator confirmed panel state and meters agreed.
+Part G is complete per operator. G9-G11 were operator-accepted but not
+individually recorded.
 
 | Step | Command / action | Console reply | Meter V | INA V/I | Supply current | Photo | Result |
 |---|---|---|---|---|---|---|---|
@@ -614,19 +615,19 @@ and all Part H steps are not captured in this run.
 | G5 | CH1 Detail: confirm TURN ON | `last_ack=OUTPUT CH1=ON CH2=OFF`; `last_evt=OUTPUT CH1 ON`; `udi ack: OUTPUT CH1=ON CH2=OFF` | CH1 5.05 V; CH2 0 V | V5=5048 mV I5=10 mA; V3=0 mV I3=0 mA | 218 mA | `G5-ch1-on.jpg` | PASS |
 | G6 | CH2 Detail: confirm TURN ON | `last_ack=OUTPUT CH1=ON CH2=ON`; `last_evt=OUTPUT CH2 ON` | CH1 5.05 V; CH2 3.32 V | V5=5048 mV I5=10 mA; V3=3320 mV I3=304 mA | 0.338 A | `G6-both-on.jpg` | PASS |
 | G7 | CH2 Detail: single-tap OFF path | no direct capture at action moment; later status sampled after an extra STOP ALL | CH1 5.05 V; CH2 0 V | not read | 0.218 A | `G7-ch2-off-ch1-on.jpg` | PASS |
-| G8 | Main: tap STOP ALL | `last_ack=OUTPUT CH1=OFF CH2=OFF`; `last_evt=OUTPUT OFF` | CH1 0 V; CH2 0 V | V5=8 mV I5=0 mA; V3=0 mV I3=0 mA | 0.210 A | `G8-main-stop-all.jpg` | **FAIL (stop condition)** |
-| G9 | Not run (Part G halted after G8) | not run | not read | not read | not read | not captured | NOT CAPTURED |
-| G10 | Not run (Part G halted after G8) | not run | not read | not read | not read | not captured | NOT CAPTURED |
-| G11 | Not run (Part G halted after G8) | not run | not read | not read | not read | not captured | NOT CAPTURED |
-| H1 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
-| H2 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
-| H3 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
-| H4 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
-| H5 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
-| H6 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
-| H7 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
-| H8 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
-| H9 | Not run (Part H paused) | not run | not read | not read | not read | not captured | NOT CAPTURED |
+| G8 | Main: tap STOP ALL | `last_ack=OUTPUT CH1=OFF CH2=OFF`; `last_evt=OUTPUT OFF`; operator correction confirms panel/meter agreement | CH1 0 V; CH2 0 V | V5=8 mV I5=0 mA; V3=0 mV I3=0 mA | 0.210 A | `G8-main-stop-all.jpg` | PASS |
+| G9 | Operator accepted (not individually recorded) | operator accepted | not individually recorded | not individually recorded | not individually recorded | not individually recorded | OPERATOR ACCEPTED |
+| G10 | Operator accepted (not individually recorded) | operator accepted | not individually recorded | not individually recorded | not individually recorded | not individually recorded | OPERATOR ACCEPTED |
+| G11 | Operator accepted (not individually recorded) | operator accepted | not individually recorded | not individually recorded | not individually recorded | not individually recorded | OPERATOR ACCEPTED |
+| H1 | Panel powered, UDI cable unplugged after boot | none | all data shown as stale or last shown (operator report) | CH1 0 V; CH2 0 V | not read | 0.210 A | `H1-unknown.jpg` | FAIL |
+| H2 | Plug UDI in; outputs OFF; wait for LIVE | none | none captured | CH1 0 V; CH2 0 V | not read | 0.21 A | not captured | NOT CAPTURED |
+| H3 | Turn CH1 and CH2 ON via Part G path | touch path CH1/CH2 ON | none captured | CH1 5.05 V; CH2 3.32 V | not read | 0.219 A | not captured | NOT CAPTURED |
+| H4 | Unplug UDI for >8 s | unplug UDI cable | none captured | CH1 5.05 V; CH2 3.28 V | not read | not read | not captured | FAIL |
+| H5 | Reconnect UDI; DEMO ON/OFF check | not run | not captured | not read | not read | not read | not captured | NOT CAPTURED |
+| H6 | Fault/trip capture (OVP/OCP/OTP) | not run | not captured | not read | not read | not read | not captured | NOT CAPTURED |
+| H7 | CH1 ON steady load; edit CH1 limit and apply | Setup/Detail limit apply to 0.35 | operator report: at limit | CH1 5.02 V; CH2 3.28 V | not read | 0.481 A | not captured | NOT CAPTURED |
+| H8 | Console: `UDI_ILIM CH1 5000` | `UDI_ILIM CH1 5000` | `ERR UDI_ILIM: not sent: above channel maximum` (display-side rejection before host) | not read | not read | not read | not captured | FAIL |
+| H9 | Touch navigation sequence across Main/Detail/Setup/Graph/Settings | touch-only navigation | none captured | not read | not read | not read | not captured | NOT CAPTURED |
 
 ### Telemetry validity contract (`firmware/truthful-telemetry`)
 
