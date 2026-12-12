@@ -65,42 +65,33 @@ recorded below. Continue reconciling remaining firmware behavior and
 re-checking intended features on hardware. Track the remaining implementation
 and validation gates under issue #126.
 
-### Issue #126 F405 transition checklist (source/build now vs board-required)
+### Issue #126 gate ledger (2026-12-12)
 
-Use this checklist to separate source/build review from the limited initial
-board observations below and the remaining board-required checks.
+Evidence classes: **C** = committed source/build or a reproducible tool run,
+**O** = operator report, **B** = recorded bench evidence in this document.
+Scope decision (2026-12-12): #126 closes for this round once the source,
+pin-ownership, desk-review, DRC and budget items are done; the custom UART4
+loader, C3 firmware/network and Rev-D bench qualification move to new issues,
+and Rev-E findings go to #95. No gate is upgraded by this ledger alone.
 
-**Can be checked now (source/build review only):**
+| # | Gate | Status | Evidence / remaining gap |
+|---|---|---|---|
+| 1 | Preserve source; reconcile docs | Done (this round) | C: My_Edits `.kicad_sch/.kicad_pro/.kicad_pcb` committed (#130); git blobs match the recorded SHA-256. Rev-D README now leads with My_Edits as authority; pin contract carries the as-built map. |
+| 2 | SuperMini symbol → footprint → PCB, mechanical | Geometry done; caveats open | C: footprint committed and used by U2 in the PCB. O: footprint complete, PCB ordered, board assembled and matches the PCB. Open (bench issue): hole fit, USB/body envelope, height, antenna clearance; C3 never powered/operated on record. |
+| 3 | Electrical qualification | Desk review done; bench items open | C: [desk review](../hardware/kicad/dsp-regulator-hat-rev-d-full/README.md#electrical-desk-review-from-the-my_edits-netlist) (crystal/load, VCAP, decoupling, reset/boot, USB-C Rd/ESD/VBUS isolation, PA9 divider, C3 signals). B: `+3.3V Boot` 3.28 V; USB CDC enumerates; WS2812B works without a level shifter (no margin proof). Open: firmware runs from HSI, not the fitted HSE; C3 USB back-feed of `+5V_Boot`; U15 vs J12.3 shared 3.3 V rail; fitted R1/R2 values. |
+| 4 | Pin ownership ↔ firmware | Mapped; firmware conflict open | C: [as-built pin map](HAT_REVD_PIN_AND_SUPPORT_CONTRACT.md#as-built-my_edits-pin-map-2026-12-12); #135 startup pins. B: AW CH1 = P0.1, CH2 = P0.3; INT on PB14. Open (firmware): USART1 console on PB6/PB7 (C3 spares), stale PC0/PC1 definitions, unsolicited boot text on UART4. |
+| 5 | Custom UART4 loader + recovery | Deferred (new issue) | B: ST-Link program/verify works. No loader design or code. |
+| 6 | C3 comms/network | Deferred (new issue) | No C3 firmware in the repository; F405 only opens UART4 at 115200. |
+| 7 | Memory/runtime budgets | Partial | C: `pio run -e f405rg` (2026-12-12) reports 69,716 B of 1 MiB flash and 10,544 B of 128 KiB static RAM. Open (firmware): flash map with loader reservation; stack/loop-time high-water diagnostics. |
+| 8 | Layout / DRC / connectivity | Done (retrospective) | C: KiCad 10.0.6 ERC 4 errors (unflagged unused pins) / 8 warnings; refilled DRC 0 unconnected, 16 violations (0.15 mm neck-downs, J8 hole clearance) and 4 value-only parity warnings. Run after ordering; findings feed #95. |
+| 9 | Bench validation | Partial; rest deferred (new issue) | B: boot OFF readback, CH1/CH2 switching no-load and 10 Ω, calibrated current within 1 %, CrowPanel control accepted. Deferred: reset/brownout, safe outputs on reset/halt, USB + C3 coexistence, persistence across power cycles, loader update interruption, fault latency (needs #77 hardware). |
+| 10 | Indicator policy | Parked | Tracked in #125. |
 
-- [ ] Confirm preserved Rev-D source files exist in `hardware/kicad/dsp-regulator-hat-rev-d-full/`:
-  `DSP-Regulator-HAT-Rev_D_My_Edits.kicad_sch`, `.kicad_pro`, `.kicad_pcb`.
-- [ ] Confirm schematic references `STM32F405RGTx` / `STM32F405RGT6`.
-- [ ] Confirm schematic references `ESP32-C3 Supermini` with footprint
-  `SuperMini_Review:Teyleten_ESP32_C3_SuperMini`.
-- [ ] Confirm F405 USB FS pins `PA11`/`PA12` are present in the schematic and
-  mapped as USB data pins (CDC path uses native F405 USB stack in firmware).
-- [ ] Confirm F405 `PC10`/`PC11` include `UART4_TX`/`UART4_RX` capability and
-  remain reserved for the custom F405↔C3 loader transport.
-- [ ] Confirm SWD/NRST/BOOT0 signals and SWD header presence for independent
-  ST-Link recovery.
-- [ ] Keep `.net`, `ERC.rpt`, and `DRC.rpt` out of pass/fail evidence when they
-  predate the preserved source set.
-
-**Remaining board-required checks (beyond the limited tests below):**
-
-- [ ] Verify actual PCB routing continuity for the chosen UART4 loader path
-  (`PC10 -> C3 GPIO0`, `PC11 <- C3 GPIO1`) and polarity/direction at pads.
-- [ ] Extend native F405 USB-C/USB FS validation beyond the isolated CDC image
-  (clean restart, power sequencing, and command channel stability).
-- [ ] Verify ST-Link recovery from an invalid application image and expected
-  BOOT0/NRST behavior; attach and programming of isolated test images succeeded.
-- [ ] Verify custom UART4 loader protocol behavior on target hardware (enter,
-  transfer, validate, recover).
-- [ ] Re-run ERC/DRC/netlist generation from the preserved source and review any
-  errors against the board revision before claiming readiness.
-
-The initial tests below do not complete these broader hardware gates or
-establish electrical or fabrication readiness.
+Superseded checklist notes: the UART4 routing (`PC10 → GPIO0`,
+`PC11 ← GPIO1`) and the fresh ERC/DRC/netlist are now confirmed from source
+(rows 4 and 8). Pad-level polarity on the physical board, clean USB restart,
+invalid-image ST-Link recovery and the loader protocol remain board work in
+the deferred issues.
 
 ### Rev-D F405 initial bench record
 
