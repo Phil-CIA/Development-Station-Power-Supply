@@ -103,6 +103,20 @@ Both profiles retain the display-over-UDI command channel on USART3:
 
 The compact profile responds with an unsupported-command error for full-bench-only commands. Shared runtime, persistence, fault handling, and UDI behavior remain enabled in both profiles.
 
+F405 (`f405rg`) also serves a **read-only** link to the ESP32-C3 SuperMini on
+UART4 (PC10 TX / PC11 RX, 115200 8N1, no boot text; #148). Same `CMD:` framing
+and 120-character line limit as UDI; replies go back to the C3:
+
+- `CMD:PING` → `ACK:PONG`
+- `CMD:ECHO <text>` → `ACK:ECHO <text>` (case preserved)
+- `CMD:GET OUTPUT|STATE|ILIM CH1|ILIM CH2` → same `ACK:` payloads as UDI
+- `CMD:OUTPUT ...`, `CMD:STOP ALL`, `CMD:ILIM CHx <mA>` → `ERR:READONLY` (nothing on this link changes outputs, limits or config)
+- other → `ERR:UNKNOWN CMD`; no `CMD:` prefix → `ERR:FORMAT need CMD:`; over-long line → `ERR:FORMAT line too long`
+
+The USB console `C3` command prints `rx_lines`, `err_replies` and `overflows`.
+The C3 side is `esp32c3-supermini-bridge/`. The f405rg env raises the core UART
+RX/TX buffers to 256 bytes so a link line survives the ~94 ms AHT20 loop stall.
+
 Range pair notes:
 - `Q1ON` / `Q1OFF` drive AW9523 `P0.2` (`ESP- GPIO 5V Low`) for the Q1/Q7 gate path.
 - `Q2ON` / `Q2OFF` drive AW9523 `P0.1` (`ESP- GPIO 5V Hi`) for the Q2/Q8 gate path.

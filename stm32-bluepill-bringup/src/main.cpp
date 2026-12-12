@@ -11,6 +11,7 @@
 
 #if defined(FIRMWARE_BOARD_F405RG)
 #include "board_pins_f405rg.h"
+#include "link_line.h"
 #include "runtime_budget.h"
 #else
 #include "board_pins_f103c8.h"
@@ -153,6 +154,13 @@ static uint16_t g_current_limit_ch1_mA = 2500;
 static uint16_t g_current_limit_ch2_mA = 1500;
 static char g_udi_line_buf[UDI_MAX_LINE + 1] = {};
 static size_t g_udi_line_len = 0;
+#if defined(FIRMWARE_BOARD_F405RG)
+// UART4 C3 link (#148): read-only CMD: subset; replies go back to the C3.
+static link_line::Assembler<UDI_MAX_LINE> g_c3_line;
+static uint32_t g_c3_rx_lines = 0;
+static uint32_t g_c3_err_replies = 0;
+static uint32_t g_c3_overflows = 0;
+#endif
 
 struct RailCalibrationConfig {
   float voltage_gain;
@@ -260,6 +268,9 @@ char configRecoveryReasonCode(ConfigRecoveryReason reason);
 void initPersistentConfigAtBoot();
 void printPersistentConfig();
 void pollUdiCommands();
+#if defined(FIRMWARE_BOARD_F405RG)
+void pollC3Link();
+#endif
 bool setRangePairEnabled(uint8_t bit, const char* label, bool enabled);
 bool setQ3OnlyEnabled(bool enabled);
 bool setQ9OnlyEnabled(bool enabled);
@@ -573,6 +584,8 @@ void printCommandHelp() {
 #if defined(FIRMWARE_BOARD_F405RG)
   logConsole("cmd usb: BOOTLOG (replay setup() output missed during USB enumeration)");
   logConsole("cmd usb: BUDGET (main-stack high-water and loop timing)");
+  logConsole("cmd usb: C3 (UART4 link counters)");
+  logConsole("c3 link (UART4, read-only): CMD:PING ; CMD:ECHO <text> ; CMD:GET OUTPUT|STATE|ILIM CH1|CH2");
 #endif
 #if STM32_ENABLE_BRINGUP_BENCH_COMMANDS
   logConsole("cmd bench: FTEST AHTNOW AHTRESET SRTEST D9FLASH HBON HBOFF Q1/2/3/4/5/9ON/OFF Q39ON/OFF Q612ON/OFF QSTATE QSEQ INAPROBE INANOW INARAILS INADIAG AWPROBE AWMODE AWHB AWP10ON AWP10OFF Q9DIAG FAULTDIAG INTDIAG");
@@ -1149,6 +1162,32 @@ void sendUdiEvt(const char* payload) {
   SerialU3.println(payload);
 }
 
+// GET payload formatters shared by the UDI and C3 links.
+void formatOutputAck(char* buf, size_t len) {
+  snprintf(buf, len, "OUTPUT CH1=%s CH2=%s",
+           control_policy::channelStateName(g_channel_state[0]),
+           control_policy::channelStateName(g_channel_state[1]));
+}
+
+void formatStateAck(char* buf, size_t len) {
+  const char* fault_state = "NA";
+  if (g_fault_sum_valid) {
+    fault_state = g_fault_sum_active ? "TRIP" : "OK";
+  }
+  snprintf(buf,
+           len,
+           "STATE CH1=%s CH2=%s D9=%s F=%s",
+           control_policy::channelStateName(g_channel_state[0]),
+           control_policy::channelStateName(g_channel_state[1]),
+           g_d9_on ? "ON" : "OFF",
+           fault_state);
+}
+
+void formatIlimAck(char* buf, size_t len, unsigned ch) {
+  const uint16_t mA = (ch == 1) ? g_current_limit_ch1_mA : g_current_limit_ch2_mA;
+  snprintf(buf, len, "ILIM CH%u %u", ch, static_cast<unsigned>(mA));
+}
+
 void handleUdiCommandLine(const String& line_in) {
   String line = line_in;
   line.trim();
@@ -1173,17 +1212,7 @@ void handleUdiCommandLine(const String& line_in) {
 
   if (cmd == "GET STATE") {
     char ack_msg[120];
-    const char* fault_state = "NA";
-    if (g_fault_sum_valid) {
-      fault_state = g_fault_sum_active ? "TRIP" : "OK";
-    }
-    snprintf(ack_msg,
-             sizeof(ack_msg),
-             "STATE CH1=%s CH2=%s D9=%s F=%s",
-             control_policy::channelStateName(g_channel_state[0]),
-             control_policy::channelStateName(g_channel_state[1]),
-             g_d9_on ? "ON" : "OFF",
-             fault_state);
+    formatStateAck(ack_msg, sizeof(ack_msg));
     sendUdiAck(ack_msg);
     return;
   }
@@ -1202,20 +1231,14 @@ void handleUdiCommandLine(const String& line_in) {
 
   if (cmd == "GET ILIM CH1") {
     char ack_msg[40];
-    snprintf(ack_msg,
-             sizeof(ack_msg),
-             "ILIM CH1 %u",
-             static_cast<unsigned>(g_current_limit_ch1_mA));
+    formatIlimAck(ack_msg, sizeof(ack_msg), 1);
     sendUdiAck(ack_msg);
     return;
   }
 
   if (cmd == "GET ILIM CH2") {
     char ack_msg[40];
-    snprintf(ack_msg,
-             sizeof(ack_msg),
-             "ILIM CH2 %u",
-             static_cast<unsigned>(g_current_limit_ch2_mA));
+    formatIlimAck(ack_msg, sizeof(ack_msg), 2);
     sendUdiAck(ack_msg);
     return;
   }
@@ -1297,6 +1320,15 @@ void handleCommand(const String& cmd_in) {
   }
   if (cmd == "BUDGET") {
     logConsoleBudget();
+    return;
+  }
+  if (cmd == "C3") {
+    char msg[96];
+    snprintf(msg, sizeof(msg), "c3: rx_lines=%lu err_replies=%lu overflows=%lu",
+             static_cast<unsigned long>(g_c3_rx_lines),
+             static_cast<unsigned long>(g_c3_err_replies),
+             static_cast<unsigned long>(g_c3_overflows));
+    logConsole(msg);
     return;
   }
 #endif
@@ -1724,7 +1756,82 @@ void pollCommands() {
     handleCommand(cmd);
   }
   pollUdiCommands();
+#if defined(FIRMWARE_BOARD_F405RG)
+  pollC3Link();
+#endif
 }
+
+#if defined(FIRMWARE_BOARD_F405RG)
+void sendC3Reply(const char* kind, const char* payload) {
+  if (kind[0] == 'E') g_c3_err_replies++;
+  SerialC3.print(kind);
+  SerialC3.println(payload);
+}
+
+// Read-only: nothing on this link can change outputs, limits or config.
+void handleC3LinkLine(const char* raw) {
+  g_c3_rx_lines++;
+  String line(raw);
+  line.trim();
+  if (!line.startsWith("CMD:")) {
+    sendC3Reply("ERR:", "FORMAT need CMD:");
+    return;
+  }
+  String rest = line.substring(4);
+  rest.trim();
+  String cmd = rest;
+  cmd.toUpperCase();
+
+  if (cmd == "PING") {
+    sendC3Reply("ACK:", "PONG");
+    return;
+  }
+  if (cmd == "ECHO" || cmd.startsWith("ECHO ")) {
+    String text = rest.substring(4);
+    text.trim();
+    String payload = text.length() > 0 ? "ECHO " + text : String("ECHO");
+    sendC3Reply("ACK:", payload.c_str());
+    return;
+  }
+
+  char buf[120];
+  if (cmd == "GET STATE") {
+    formatStateAck(buf, sizeof(buf));
+    sendC3Reply("ACK:", buf);
+    return;
+  }
+  if (cmd == "GET ILIM CH1" || cmd == "GET ILIM CH2") {
+    formatIlimAck(buf, sizeof(buf), cmd.endsWith("1") ? 1u : 2u);
+    sendC3Reply("ACK:", buf);
+    return;
+  }
+
+  const auto oc = control_policy::parseOutputCommand(cmd.c_str());
+  if (oc.kind == control_policy::OutputCommandKind::Get) {
+    formatOutputAck(buf, sizeof(buf));
+    sendC3Reply("ACK:", buf);
+    return;
+  }
+  if (oc.kind != control_policy::OutputCommandKind::None || cmd.startsWith("ILIM")) {
+    sendC3Reply("ERR:", "READONLY");
+    return;
+  }
+  sendC3Reply("ERR:", "UNKNOWN CMD");
+}
+
+// Drains only bytes already received; never waits on the link.
+void pollC3Link() {
+  while (SerialC3.available() > 0) {
+    const auto r = g_c3_line.feed(static_cast<char>(SerialC3.read()));
+    if (r == link_line::Result::Line) {
+      handleC3LinkLine(g_c3_line.line());
+    } else if (r == link_line::Result::Overflow) {
+      g_c3_overflows++;
+      sendC3Reply("ERR:", "FORMAT line too long");
+    }
+  }
+}
+#endif
 
 void pollUdiCommands() {
   while (SerialU3.available() > 0) {
@@ -1967,8 +2074,7 @@ bool handleOutputCommand(const String& cmd, bool reply_udi) {
       return true;
 
     case OutputCommandKind::Get:
-      snprintf(buf, sizeof(buf), "OUTPUT CH1=%s CH2=%s",
-               channelStateName(g_channel_state[0]), channelStateName(g_channel_state[1]));
+      formatOutputAck(buf, sizeof(buf));
       reply("ACK:", buf);
       return true;
 

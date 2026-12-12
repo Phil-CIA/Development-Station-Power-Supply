@@ -46,6 +46,10 @@ jobs:
             env: f405rg
             # Build-only check; isolated test images do not validate this application.
             allow-failure: false
+          - name: esp32c3-supermini-bridge (ESP32-C3 esp32c3)
+            working-directory: esp32c3-supermini-bridge
+            env: esp32c3
+            allow-failure: false
     steps:
       - uses: actions/checkout@v4
 
