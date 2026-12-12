@@ -65,42 +65,102 @@ recorded below. Continue reconciling remaining firmware behavior and
 re-checking intended features on hardware. Track the remaining implementation
 and validation gates under issue #126.
 
-### Issue #126 F405 transition checklist (source/build now vs board-required)
+### Issue #126 gate ledger (2026-12-12)
 
-Use this checklist to separate source/build review from the limited initial
-board observations below and the remaining board-required checks.
+Evidence classes: **C** = committed source/build or a reproducible tool run,
+**O** = operator report, **B** = recorded bench evidence in this document.
+Scope decision (2026-12-12): #126 closes for this round once the source,
+pin-ownership, desk-review, DRC and budget items are done; the custom UART4
+loader, C3 firmware/network and Rev-D bench qualification move to new issues,
+and Rev-E findings go to #95. No gate is upgraded by this ledger alone.
 
-**Can be checked now (source/build review only):**
+| # | Gate | Status | Evidence / remaining gap |
+|---|---|---|---|
+| 1 | Preserve source; reconcile docs | Done (this round) | C: My_Edits `.kicad_sch/.kicad_pro/.kicad_pcb` committed (#130); git blobs match the recorded SHA-256. Rev-D README now leads with My_Edits as authority; pin contract carries the as-built map. |
+| 2 | SuperMini symbol → footprint → PCB, mechanical | Geometry done; caveats open | C: footprint committed and used by U2 in the PCB. O: footprint complete, PCB ordered, board assembled and matches the PCB. Open (bench issue): hole fit, USB/body envelope, height, antenna clearance; C3 never powered/operated on record. |
+| 3 | Electrical qualification | Desk review done; bench items open | C: [desk review](../hardware/kicad/dsp-regulator-hat-rev-d-full/README.md#electrical-desk-review-from-the-my_edits-netlist) (crystal/load, VCAP, decoupling, reset/boot, USB-C Rd/ESD/VBUS isolation, PA9 divider, C3 signals). B: `+3.3V Boot` 3.28 V; USB CDC enumerates; WS2812B works without a level shifter (no margin proof). Open: firmware runs from HSI, not the fitted HSE; C3 USB back-feed of `+5V_Boot`; U15 vs J12.3 shared 3.3 V rail; fitted R1/R2 values. |
+| 4 | Pin ownership ↔ firmware | WP2 source aligned; boot/console smoke test passed | C: [as-built pin map](HAT_REVD_PIN_AND_SUPPORT_CONTRACT.md#as-built-my_edits-pin-map-2026-12-12); F405 console is USB CDC only, PB6/PB7/PD2 remain unconfigured, PC0/PC1 definitions removed, and UART4 initializes without sending boot text. B (2026-12-12): flashed by ST-Link (`Verified OK`); USB CDC enumerated; non-truncated `BOOTLOG` includes AW INT HIGH and `output: boot CH1=OFF CH2=OFF`; `CMD:GET OUTPUT` read back both channels OFF. No rails were switched or voltage-tested; see the smoke-test record below. |
+| 5 | Custom UART4 loader + recovery | Deferred (new issue) | B: ST-Link program/verify works. No loader design or code. |
+| 6 | C3 comms/network | Deferred (new issue) | No C3 firmware in the repository; F405 only opens UART4 at 115200. |
+| 7 | Memory/runtime budgets | WP5 done; stack and loop measured on board | C: `pio run -e f405rg` reports 70,308 B of 1 MiB flash and 10,300 B of 128 KiB static RAM. B (2026-12-12): `BUDGET` reports `stack_peak=1360B stack_budget=119744B stack_headroom=118384B`; `loop_max_us` was 10,297 before the first 60 s summary and 94,466 after it, with `loop_avg_us=2`. The roughly 95 ms maximum comes from the 60 s AHT20 refresh (fixed 80 ms conversion wait), not from a control-loop stall. Peak stack exceeds the linker's 1 KiB `_Min_Stack_Size` reservation; see the [WP5 measurement record](#rev-d-f405-wp2wp5-board-smoke-test-2026-12-12). The proposed flash map does not change the deployed layout. |
+| 8 | Layout / DRC / connectivity | Done (retrospective) | C: KiCad 10.0.6 ERC 4 errors (unflagged unused pins) / 8 warnings; refilled DRC 0 unconnected, 16 violations (0.15 mm neck-downs, J8 hole clearance) and 4 value-only parity warnings. Run after ordering; findings feed #95. |
+| 9 | Bench validation | Partial; rest deferred (new issue) | B: boot OFF readback, CH1/CH2 switching no-load and 10 Ω, calibrated current within 1 %, CrowPanel control accepted. Deferred: reset/brownout, safe outputs on reset/halt, USB + C3 coexistence, persistence across power cycles, loader update interruption, fault latency (needs #77 hardware). |
+| 10 | Indicator policy | Parked | Tracked in #125. |
 
-- [ ] Confirm preserved Rev-D source files exist in `hardware/kicad/dsp-regulator-hat-rev-d-full/`:
-  `DSP-Regulator-HAT-Rev_D_My_Edits.kicad_sch`, `.kicad_pro`, `.kicad_pcb`.
-- [ ] Confirm schematic references `STM32F405RGTx` / `STM32F405RGT6`.
-- [ ] Confirm schematic references `ESP32-C3 Supermini` with footprint
-  `SuperMini_Review:Teyleten_ESP32_C3_SuperMini`.
-- [ ] Confirm F405 USB FS pins `PA11`/`PA12` are present in the schematic and
-  mapped as USB data pins (CDC path uses native F405 USB stack in firmware).
-- [ ] Confirm F405 `PC10`/`PC11` include `UART4_TX`/`UART4_RX` capability and
-  remain reserved for the custom F405↔C3 loader transport.
-- [ ] Confirm SWD/NRST/BOOT0 signals and SWD header presence for independent
-  ST-Link recovery.
-- [ ] Keep `.net`, `ERC.rpt`, and `DRC.rpt` out of pass/fail evidence when they
-  predate the preserved source set.
+Superseded checklist notes: the UART4 routing (`PC10 → GPIO0`,
+`PC11 ← GPIO1`) and the fresh ERC/DRC/netlist are now confirmed from source
+(rows 4 and 8). Pad-level polarity on the physical board, clean USB restart,
+invalid-image ST-Link recovery and the loader protocol remain board work in
+the deferred issues.
 
-**Remaining board-required checks (beyond the limited tests below):**
+#### Rev-D F405 WP2/WP5 board smoke test (2026-12-12)
 
-- [ ] Verify actual PCB routing continuity for the chosen UART4 loader path
-  (`PC10 -> C3 GPIO0`, `PC11 <- C3 GPIO1`) and polarity/direction at pads.
-- [ ] Extend native F405 USB-C/USB FS validation beyond the isolated CDC image
-  (clean restart, power sequencing, and command channel stability).
-- [ ] Verify ST-Link recovery from an invalid application image and expected
-  BOOT0/NRST behavior; attach and programming of isolated test images succeeded.
-- [ ] Verify custom UART4 loader protocol behavior on target hardware (enter,
-  transfer, validate, recover).
-- [ ] Re-run ERC/DRC/netlist generation from the preserved source and review any
-  errors against the board revision before claiming readiness.
+Before programming, backed up the complete 1 MiB internal flash to a local
+file outside the repository. ST-Link identified the target as STM32F405xx
+(device ID `0x413`, 1 MiB flash); `pio run -e f405rg -t upload` completed and
+reported `Verified OK`. The new image enumerated as USB CDC `0483:5740`.
+`BOOTLOG` was complete and included `aw95xx boot: int_en p0=0x3F p1=0xFF OK
+INT=HIGH` and `output: boot CH1=OFF CH2=OFF`. `CMD:GET OUTPUT` returned
+`ACK:OUTPUT CH1=OFF CH2=OFF` on two read-only checks, and `HELP` listed
+`BUDGET`.
 
-The initial tests below do not complete these broader hardware gates or
-establish electrical or fabrication readiness.
+The first image's `BUDGET` painted only the 1 KiB linker stack reservation
+and saturated (`stack_peak>=1024B`, `loop_max_us=95469`). The paint was then
+widened to the free gap between the heap break and MSP. That image was
+reflashed (`Verified OK`); `BOOTLOG` again showed `output: boot CH1=OFF
+CH2=OFF`, and `CMD:GET OUTPUT` read both channels OFF before and after the
+measurements.
+
+| Time after flash | `BUDGET` |
+|---|---|
+| ~7 s (before the first 60 s summary) | `stack_peak=1360B stack_budget=119744B stack_headroom=118384B`; `loop_max_us=10297 loop_avg_us=2` |
+| ~76 s (after it) | `stack_peak=1360B stack_budget=119744B stack_headroom=118384B`; `loop_max_us=94466 loop_avg_us=2` |
+
+The peak main-stack use is 1,360 B, including `setup()` and one 60 s summary
+cycle. That is 336 B above the linker's 1 KiB `_Min_Stack_Size`, which is
+only a link-time reservation. About 116 KiB of paint above the heap remained
+intact, so no heap/stack collision was approached. The loop maximum rose from
+~10 ms to ~94 ms only across the first 60 s tick. That tick runs
+`readAht20Now()`, which waits a fixed 80 ms for the AHT20 conversion. The
+~95 ms maximum is therefore periodic sensor housekeeping, not a control-loop
+stall. The ~10 ms pre-tick maximum came from other periodic I2C/telemetry
+work and was not attributed individually. Both outputs were confirmed OFF; no
+channel was switched, no output voltage or load was measured, and the smoke
+test is not rail or protection qualification. The map below remains a
+proposal only.
+
+### Rev-D F405 flash and runtime budgets (WP5)
+
+Proposed **future** partitioning of the F405RG's 1 MiB internal flash. Ranges
+are inclusive; sectors 0–3 are 16 KiB each, sector 4 is 64 KiB, and sectors
+5–11 are 128 KiB each.
+
+| Sectors | Address range | Capacity | Proposed use |
+|---|---|---:|---|
+| 0–3 | `0x08000000`–`0x0800FFFF` | 64 KiB | UART4 loader and reset vectors |
+| 4 | `0x08010000`–`0x0801FFFF` | 64 KiB | Reserved internal config/loader metadata |
+| 5–7 | `0x08020000`–`0x0807FFFF` | 384 KiB | Active application slot |
+| 8–10 | `0x08080000`–`0x080DFFFF` | 384 KiB | Staged application slot |
+| 11 | `0x080E0000`–`0x080FFFFF` | 128 KiB | Unallocated reserve |
+
+This map is not programmed or enforced. The current app still boots at
+`0x08000000`; linker and vector offsets are unchanged. Persistent application
+config, including calibration, still uses the external SPI W25Q128's 4 KiB
+sector at `0x002000` (`FLASH_CFG_ADDR` in `stm32-bluepill-bringup/src/main.cpp`).
+The separate bring-up scratch sector is `0x001000`. No data is migrated to
+internal flash; loader implementation and recovery testing are deferred.
+
+On F405 USB CDC, `BUDGET` reports `stack_peak`, `stack_budget` and
+`stack_headroom` in bytes. Early in `setup()`, firmware paints the free RAM
+from 1 KiB above the heap break up to the live MSP. `stack_budget` is that
+painted span. `stack_peak` is measured from the top of RAM down to the
+deepest changed word, including interrupts on MSP. `stack_headroom` is the
+intact paint left above the current heap break. Heap growth into the paint
+after boot is excluded from the scan. A `>=` peak means no intact paint
+remained, so the peak is a lower bound. Pre-`setup()` peaks are not measured.
+`loop_max_us` and `loop_avg_us` cover completed `loop()` calls since boot,
+including blocking work and interrupts but excluding `setup()` and the
+Arduino core's work outside `loop()`. These are observations, not timing limits.
 
 ### Rev-D F405 initial bench record
 
@@ -108,8 +168,8 @@ The user reports the assembled F405/SuperMini HAT matches the preserved
 `My_Edits` PCB in `hardware/kicad/dsp-regulator-hat-rev-d-full/`. This is
 operator-reported board identity, not an independent full assembly or
 net-by-net verification. The earlier hierarchical starter is a different
-source. The existing main `f405rg` application has known pin conflicts and
-was not used for these tests.
+source. These tests used isolated diagnostic images, not the main `f405rg`
+application, which still had pin conflicts at the time.
 
 | Step | Evidence and limits |
 |---|---|

@@ -1,14 +1,73 @@
-# DSP Regulator HAT Rev-D Full - Selected-source integration
+# DSP Regulator HAT Rev-D
 
-**Scope: historical hierarchical starter, not the preserved `My_Edits`
-design.** The
-editable HAT sheet was rebuilt on 2026-10-10 from the user's explicitly
-selected Rev-C schematic. That starter is not a fabrication release and has
-no PCB or PCB DRC result. The separately preserved `My_Edits` project,
-schematic and PCB are listed below. The user reports the assembled Rev-D board
-matches that PCB; limited bench results are recorded in the
-[F405 bench record](../../../docs/FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-initial-bench-record).
-This does not independently verify every physical connection.
+**Source authority: `DSP-Regulator-HAT-Rev_D_My_Edits.*`.** The operator owns
+these files; do not edit them without separate operator authorization. The
+operator reports the Rev-D PCB was ordered from this source and that the
+assembled board matches it. Limited bench results are in the
+[F405 bench record](../../../docs/FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-initial-bench-record);
+release gates are tracked under
+[#126](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/126).
+The `DSP-Regulator-HAT-RevD-Full.*`, `MCU.kicad_sch` and `HAT.kicad_sch`
+hierarchical starter described further below is historical and is not the
+fabricated design.
+
+## My_Edits verification record (2026-12-12, retrospective)
+
+Read-only KiCad CLI **10.0.6** run on the committed source (git blobs match
+the SHA-256 values below; worktree hashes differ only through
+`core.autocrlf` line endings). The files are KiCad 10 format; KiCad 9 cannot
+open them. Reports were written to gitignored `build_kicad/`. This
+was run after the PCB was ordered, so it records the as-ordered design; it
+is not a pre-fabrication sign-off. No source file was modified.
+
+| Check | Result | Triage |
+|---|---|---|
+| Netlist | 101 nets | U1/U2 pin map recorded in the [pin contract](../../../docs/HAT_REVD_PIN_AND_SUPPORT_CONTRACT.md#as-built-my_edits-pin-map-2026-12-12). |
+| ERC (`--severity-all`) | 4 errors / 8 warnings | Errors: U1 PC6–PC9 have no no-connect flag (unused pins; cosmetic). Warnings: 3 test-point symbol library mismatches, U2 symbol missing from `1My_MPUs`, 4 S1 reset-switch pin-type warnings (unspecified vs passive). No connectivity defect found. |
+| DRC, zones as saved | 64 violations, 104 unconnected | Zones in the saved file are not filled; 48 dangling vias and all 104 unconnected items clear after refill. Not used for pass/fail. |
+| DRC with `--refill-zones` and `--schematic-parity` | 16 violations, **0 unconnected**, 4 parity | 14 × 0.15 mm track neck-downs below the 0.20 mm netclass minimum (PB3, VCAP_1, Fan PWM; short fan-out segments, accepted for low-current signals and the board was fabricated); 2 × J8 USB-C GND-pad to NPTH hole clearance 0.204 mm vs 0.25 mm rule (connector footprint geometry); 4 parity warnings: PCB values/LCSC for R1/R2 (D1/D2 LED resistors) are local overrides (PCB 470 Ω/150 Ω vs schematic 2.2 kΩ/1.5 kΩ) — confirm which was fitted. |
+
+The fill state used for the ordered Gerbers is not recorded here; the
+refilled result assumes the operator filled zones before plotting. Findings
+are inputs for #95 (Rev-E), not edits to this revision.
+
+Re-run from the repository root (`--refill-zones` fills in memory only and
+does not save the board):
+
+```powershell
+$k = "$env:LOCALAPPDATA\Programs\KiCad\10.0\bin\kicad-cli.exe"
+$p = "hardware\kicad\dsp-regulator-hat-rev-d-full\DSP-Regulator-HAT-Rev_D_My_Edits"
+$o = "build_kicad\revd_my_edits"; New-Item -ItemType Directory -Force $o | Out-Null
+& $k sch export netlist --format kicadsexpr -o "$o\my_edits.net" "$p.kicad_sch"
+& $k sch erc --severity-all --format report -o "$o\ERC.rpt" "$p.kicad_sch"
+& $k pcb drc --refill-zones --schematic-parity --severity-all --format report -o "$o\DRC.rpt" "$p.kicad_pcb"
+```
+
+### Electrical desk review (from the My_Edits netlist)
+
+Netlist values only; fitted parts are not confirmed unless stated. "Bench"
+items move to the follow-on Rev-D bench qualification issue.
+
+| Item | As designed | Finding |
+|---|---|---|
+| HSE crystal | Y1 X49SM8MSD2SC 8 MHz, C<sub>L</sub> 20 pF; C5/C6 33 pF C0G | 33 pF ∥ 33 pF + ~3–5 pF stray ≈ 20–21.5 pF: matches. **Firmware does not use it**: the `genericSTM32F405RG` variant clock is HSI-based, so USB FS timing relies on HSI (±1 %), outside the USB FS ±0.25 % requirement. Firmware item (HSE clock with HSI fallback) + bench check that HSE starts. |
+| VCAP | C2, C3 2.2 µF 0805 | Matches the F405 2 × 2.2 µF requirement. |
+| VDD / VDDA decoupling | 100 µF + 4.7 µF + 100 nF per VDD; VDDA via R5 0 Ω with 1 µF + 100 nF | Adequate. |
+| Reset / boot | NRST 10 kΩ pull-up, 100 nF, S1; BOOT0 and PB2 10 kΩ pull-downs; SWD on J1 (10-pin 2.54) and J2 (10-pin 1.27) | Adequate for ST-Link recovery; invalid-image recovery is a bench item. |
+| USB device | J8 USB-C, CC1/CC2 5.1 kΩ Rd (R82/R83), USBLC6-2SC6 ESD (D14), VBUS not tied to any HAT rail | No VBUS backfeed path into the HAT. |
+| PA9 VBUS sense | R4 4.7 kΩ / R6 10 kΩ → 3.40 V at 5.0 V VBUS | PA9 is 5 V-tolerant (FT); level is acceptable with the HAT powered or unpowered. Matches `USBD_VBUS_DETECTION_ENABLE` in the `f405rg` build. |
+| C3 power | U2 5V pin on `+5V_Boot`; U2 3.3V pin unconnected | **Open, bench:** if the SuperMini USB-C is plugged in with the HAT unpowered, whether its USB VBUS back-feeds `+5V_Boot` (and the main board via J12/J11) depends on the SuperMini's own VBUS-to-5V path. Measure `+5V_Boot` with only the C3 USB connected. |
+| C3 ↔ F405 signals | UART4 PC10→GPIO0, PC11←GPIO1; spares PB6/PB7/PD2 ↔ GPIO5/6/7; no EN/BOOT control | All F405 ends are FT pins, limiting injection when one side is unpowered. C3 strap pins (GPIO2/8/9) are not driven by the HAT. The F405 cannot reset the C3 or force C3 download mode; recovery of the C3 is via its own USB. |
+| HAT 3.3 V rail | U15 AMS1117-3.3 from `+5V_Boot` drives `+3.3V Boot`, which is also on J12.3 from the main board | **Open:** two 3.3 V sources share one rail if the main board drives J12.3. Confirm the main-board side; Rev-E item if both are populated. |
+| WS2812B D12/D13 | 5 V supply, DIN from PB12 at 3.3 V, no level shifter | Works on this board (bench) but has no guaranteed V<sub>IH</sub> margin. Accept as-is for status indication; Rev-E item. |
+| Fan | PB5 → R63 100 Ω → Q9 AO3400A, R64 100 kΩ gate pull-down, D11 flyback, JP1 5 V/12 V select; tach J7.3 → PB13 with 10 kΩ pull-up | Holds OFF through reset. Not exercised by firmware; unbench-tested. |
+| I2C | PB8/PB9, 4.7 kΩ pull-ups, shared with J10 (USB hub) and J18 (regulator) | Bus works on the bench; pull-up sharing with external boards not reviewed. |
+
+## Historical hierarchical starter (2026-10-10)
+
+The editable HAT sheet below was rebuilt on 2026-10-10 from the user's
+explicitly selected Rev-C schematic. That starter is not a fabrication
+release and has no PCB or PCB DRC result.
 
 ## Open and edit this project
 
@@ -145,7 +204,9 @@ $kicad = "$env:LOCALAPPDATA\Programs\KiCad\10.0\bin\kicad-cli.exe"
 - Physical hole fit, body/USB envelope, installed height, and antenna
   clearance were not verified in this review and are retained as
   implementation caveats (not blockers for this user-requested closeout).
-- U2 assignment and PCB integration were not performed.
+- U2 assignment and PCB integration were not performed in that review; the
+  operator later completed them in the My_Edits PCB (U2 uses this footprint)
+  and reports the board was ordered.
 - Project-local library and footprint paths:
   - `hardware/kicad/dsp-regulator-hat-rev-d-full/fp-lib-table`
   - `hardware/kicad/dsp-regulator-hat-rev-d-full/SuperMini_Review.pretty/Teyleten_ESP32_C3_SuperMini.kicad_mod`
@@ -165,5 +226,7 @@ $kicad = "$env:LOCALAPPDATA\Programs\KiCad\10.0\bin\kicad-cli.exe"
     `8F7872B7946E3F1403190E5051BBDE5EB1976761201A710C185F5A749642770A`
 - Historical copies only (not current source authority): `.history/`, `_restore_backup_*`,
   `../recovery-snapshots/`, and `../rev-d-source-staging/`.
-- Current `DSP-Regulator-HAT-Rev_D_My_Edits.net`, `ERC.rpt`, and `DRC.rpt` files predate
-  the current source timestamps and do not validate electrical correctness of this source set.
+- Any older `DSP-Regulator-HAT-Rev_D_My_Edits.net`, `ERC.rpt`, or `DRC.rpt` outside the
+  verification record above predates this source set and is not evidence.
+- 2026-12-12: the git blobs still match the SHA-256 values above. Hash the blob
+  (`git cat-file blob HEAD:<path>`), not the CRLF worktree file.
