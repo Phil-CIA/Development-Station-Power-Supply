@@ -15,8 +15,8 @@ section, `docs/REVD_FIRST_LIGHT_RUNSHEET.md`, and the electrical desk review in
 Branch: if PR #150 is still open, commit to its branch
 `phil-cia-rev-d-bench-qualification`; otherwise start `docs/revd-147-bench-results`
 from fresh `origin/main`. Put firmware changes (HSE clock, fan diagnostic) in a
-separate `firmware/<topic>` branch and PR. Do not start them until PR #146's
-firmware is on `main`; it merged into `phil-cia-rev-d-f405-completion-plan`.
+separate `firmware/<topic>` branch and PR from fresh `origin/main`, which already
+contains PR #146's firmware.
 
 ## What you do vs. what the operator does
 

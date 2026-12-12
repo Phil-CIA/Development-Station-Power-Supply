@@ -201,7 +201,7 @@ replaying an earlier boot establishes output voltage or reset/halt safety.
 | Main-board drive of HAT J12.3 | The [committed Rev-C regulator netlist](../hardware/kicad/dsp-regulator-rev-c/DSP-Regulator-RevC.net) shows regulator J7.3 on `+3.3V Boot` feeding loads, with no regulator output on that net. The [HAT desk review](../hardware/kicad/dsp-regulator-hat-rev-d-full/README.md#electrical-desk-review-from-the-my_edits-netlist) shows U15 driving it on HAT J12.3. Identify the fitted main-board revision and measure its side with the HAT disconnected before confirming there is no second source. |
 | F405 + C3 dual USB | Operator reports F405, SuperMini and CrowPanel USB all connected in normal use for about a week; on 2026-12-12 the F405 answered the console with both outputs OFF in that setup. For the record, confirm both devices enumerate and the F405 still answers `CMD:GET OUTPUT`; record C3 communication and any disconnects or resets with both cables attached. Do not infer C3 UART integration from USB enumeration. |
 | Fitted R1/R2 and SuperMini fit | Verify actual resistor values (PCB 470 Ω/150 Ω vs schematic 2.2 kΩ/1.5 kΩ), hole alignment, connector/body and cable clearance, installed height, and antenna clearance in the intended assembly. |
-| USB clock | Keep the installed HSI image for baseline qualification; enumeration alone does not qualify USB FS timing. Recommend the fitted 8 MHz HSE as the USB clock source in a separate firmware change once the [#146][revd-146] firmware is on `main`, with an observable HSI fallback for recovery. Confirm HSE is selected on cold start and check fallback separately; do not count HSI fallback as USB timing qualification. |
+| USB clock | Keep the installed HSI image for baseline qualification; enumeration alone does not qualify USB FS timing. Recommend the fitted 8 MHz HSE as the USB clock source in a separate firmware change (the [#146][revd-146] firmware is already on `main`), with an observable HSI fallback for recovery. Confirm HSE is selected on cold start and check fallback separately; do not count HSI fallback as USB timing qualification. |
 | Fan PWM/tach | PB5/PB13 are routed but the installed firmware does not exercise them. Active PWM and tach checks need a fan-capable test image. |
 | Fault latency | Only measure a confirmed fault path supported by the fitted hardware; record the stimulus and response at the bench. Neither shared fault status nor an output change qualifies OCP or current-limit regulation ([#77](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/77)). |
 
@@ -210,8 +210,8 @@ Run these operator-assisted checks with the VS Code agent prompt
 work plan attached to #147.
 
 Loader update-interruption tests are outside #147. PR #146 merged into the
-completion-plan branch, not `main`; do not assume a fresh `main` build
-reproduces the installed image.
+completion-plan branch, whose content landed on `main` with the #145 squash
+(`main` at `2bc4a7c` has the same tree as #146's merge `cd8e41b`).
 
 [revd-146]: https://github.com/Phil-CIA/Development-Station-Power-Supply/pull/146
 
