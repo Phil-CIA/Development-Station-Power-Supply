@@ -303,24 +303,22 @@ static bool g_boot_log_capturing = true;
 static bool g_boot_log_truncated = false;
 static runtime_budget::LoopTiming g_loop_timing;
 static size_t g_painted_stack_words = 0;
+static uintptr_t g_paint_bottom = 0;
 
 extern "C" {
 extern char _estack;
-extern char _Min_Stack_Size;
+void* _sbrk(int incr);
 }
 
-static size_t mainStackBudget() {
-  return reinterpret_cast<uintptr_t>(&_Min_Stack_Size);
-}
-
-static uintptr_t mainStackBottom() {
-  return reinterpret_cast<uintptr_t>(&_estack) - mainStackBudget();
-}
+// Free RAM left unpainted above the heap break so small post-setup()
+// allocations do not immediately land in the painted region.
+static const uintptr_t kStackPaintHeapGuard = 1024;
 
 __attribute__((noinline)) static void paintMainStack() {
-  const uintptr_t bottom = mainStackBottom();
+  const uintptr_t heap_break = reinterpret_cast<uintptr_t>(_sbrk(0));
+  const uintptr_t bottom = (heap_break + kStackPaintHeapGuard + 3u) & ~static_cast<uintptr_t>(3u);
   const uintptr_t top = reinterpret_cast<uintptr_t>(&_estack);
-  // STM32duino's _sbrk keeps the heap below this window. Mask IRQs and make
+  // Paint the free gap above the heap up to the live MSP. Mask IRQs and make
   // no calls between reading MSP and filling the memory below it.
   const uint32_t primask = __get_PRIMASK();
   __disable_irq();
@@ -331,6 +329,7 @@ __attribute__((noinline)) static void paintMainStack() {
     for (size_t i = 0; i < words; ++i) {
       paint[i] = runtime_budget::kStackPaint;
     }
+    g_paint_bottom = bottom;
     g_painted_stack_words = words;
   }
   __set_PRIMASK(primask);
@@ -375,12 +374,18 @@ void logConsole(const char* msg) {
 static void logConsoleBudget() {
   char msg[100];
   if (g_painted_stack_words > 0) {
-    const size_t budget = mainStackBudget();
-    const size_t peak = runtime_budget::stackPeakBytes(
-        reinterpret_cast<const volatile uint32_t*>(mainStackBottom()), g_painted_stack_words, budget);
-    snprintf(msg, sizeof(msg), "budget: stack_peak%s%luB stack_budget=%luB",
-             peak == budget ? ">=" : "=",
-             static_cast<unsigned long>(peak), static_cast<unsigned long>(budget));
+    const uintptr_t top = reinterpret_cast<uintptr_t>(&_estack);
+    const uintptr_t heap_break = reinterpret_cast<uintptr_t>(_sbrk(0));
+    const size_t skip_words =
+        heap_break > g_paint_bottom ? (heap_break - g_paint_bottom + 3u) / sizeof(uint32_t) : 0;
+    const auto scan = runtime_budget::scanStack(reinterpret_cast<const volatile uint32_t*>(g_paint_bottom),
+                                                g_painted_stack_words, skip_words, top - g_paint_bottom);
+    // stack_budget is the painted span; headroom is intact paint above the heap.
+    snprintf(msg, sizeof(msg), "budget: stack_peak%s%luB stack_budget=%luB stack_headroom=%luB",
+             scan.saturated ? ">=" : "=",
+             static_cast<unsigned long>(scan.peak_bytes),
+             static_cast<unsigned long>(top - g_paint_bottom),
+             static_cast<unsigned long>(scan.untouched_bytes));
     logConsole(msg);
   } else {
     logConsole("budget: stack unavailable (no main stack painted)");

@@ -82,7 +82,7 @@ and Rev-E findings go to #95. No gate is upgraded by this ledger alone.
 | 4 | Pin ownership ↔ firmware | WP2 source aligned; boot/console smoke test passed | C: [as-built pin map](HAT_REVD_PIN_AND_SUPPORT_CONTRACT.md#as-built-my_edits-pin-map-2026-12-12); F405 console is USB CDC only, PB6/PB7/PD2 remain unconfigured, PC0/PC1 definitions removed, and UART4 initializes without sending boot text. B (2026-12-12): flashed by ST-Link (`Verified OK`); USB CDC enumerated; non-truncated `BOOTLOG` includes AW INT HIGH and `output: boot CH1=OFF CH2=OFF`; `CMD:GET OUTPUT` read back both channels OFF. No rails were switched or voltage-tested; see the smoke-test record below. |
 | 5 | Custom UART4 loader + recovery | Deferred (new issue) | B: ST-Link program/verify works. No loader design or code. |
 | 6 | C3 comms/network | Deferred (new issue) | No C3 firmware in the repository; F405 only opens UART4 at 115200. |
-| 7 | Memory/runtime budgets | WP5 exercised; main-stack measurement saturates | C: `pio run -e f405rg` reports 70,236 B of 1 MiB flash and 10,292 B of 128 KiB static RAM. B (2026-12-12): `BUDGET` reports `stack_peak>=1024B stack_budget=1024B` and `loop_max_us=95469 loop_avg_us=2`. Stack scan hits the 1 KiB window floor, so actual peak and headroom are undetermined; extend or otherwise resolve the measurement before claiming a margin. The proposed flash map does not change the deployed layout. See the [WP5 measurement record](#rev-d-f405-wp2wp5-board-smoke-test-2026-12-12). |
+| 7 | Memory/runtime budgets | WP5 done; stack and loop measured on board | C: `pio run -e f405rg` reports 70,308 B of 1 MiB flash and 10,300 B of 128 KiB static RAM. B (2026-12-12): `BUDGET` reports `stack_peak=1360B stack_budget=119744B stack_headroom=118384B`; `loop_max_us` was 10,297 before the first 60 s summary and 94,466 after it, with `loop_avg_us=2`. The roughly 95 ms maximum comes from the 60 s AHT20 refresh (fixed 80 ms conversion wait), not from a control-loop stall. Peak stack exceeds the linker's 1 KiB `_Min_Stack_Size` reservation; see the [WP5 measurement record](#rev-d-f405-wp2wp5-board-smoke-test-2026-12-12). The proposed flash map does not change the deployed layout. |
 | 8 | Layout / DRC / connectivity | Done (retrospective) | C: KiCad 10.0.6 ERC 4 errors (unflagged unused pins) / 8 warnings; refilled DRC 0 unconnected, 16 violations (0.15 mm neck-downs, J8 hole clearance) and 4 value-only parity warnings. Run after ordering; findings feed #95. |
 | 9 | Bench validation | Partial; rest deferred (new issue) | B: boot OFF readback, CH1/CH2 switching no-load and 10 Ω, calibrated current within 1 %, CrowPanel control accepted. Deferred: reset/brownout, safe outputs on reset/halt, USB + C3 coexistence, persistence across power cycles, loader update interruption, fault latency (needs #77 hardware). |
 | 10 | Indicator policy | Parked | Tracked in #125. |
@@ -104,13 +104,30 @@ INT=HIGH` and `output: boot CH1=OFF CH2=OFF`. `CMD:GET OUTPUT` returned
 `ACK:OUTPUT CH1=OFF CH2=OFF` on two read-only checks, and `HELP` listed
 `BUDGET`.
 
-`BUDGET` reported `stack_peak>=1024B stack_budget=1024B` and
-`loop_max_us=95469 loop_avg_us=2`. The stack scan is saturated at its 1 KiB
-floor: this does not establish exact stack use or safe headroom. The loop
-maximum includes blocking work and cannot by itself identify its cause. Both
-outputs were confirmed OFF; no channel was switched, no output voltage or
-load was measured, and the smoke test is not rail or protection qualification.
-The map below remains a proposal only.
+The first image's `BUDGET` painted only the 1 KiB linker stack reservation
+and saturated (`stack_peak>=1024B`, `loop_max_us=95469`). The paint was then
+widened to the free gap between the heap break and MSP. That image was
+reflashed (`Verified OK`); `BOOTLOG` again showed `output: boot CH1=OFF
+CH2=OFF`, and `CMD:GET OUTPUT` read both channels OFF before and after the
+measurements.
+
+| Time after flash | `BUDGET` |
+|---|---|
+| ~7 s (before the first 60 s summary) | `stack_peak=1360B stack_budget=119744B stack_headroom=118384B`; `loop_max_us=10297 loop_avg_us=2` |
+| ~76 s (after it) | `stack_peak=1360B stack_budget=119744B stack_headroom=118384B`; `loop_max_us=94466 loop_avg_us=2` |
+
+The peak main-stack use is 1,360 B, including `setup()` and one 60 s summary
+cycle. That is 336 B above the linker's 1 KiB `_Min_Stack_Size`, which is
+only a link-time reservation. About 116 KiB of paint above the heap remained
+intact, so no heap/stack collision was approached. The loop maximum rose from
+~10 ms to ~94 ms only across the first 60 s tick. That tick runs
+`readAht20Now()`, which waits a fixed 80 ms for the AHT20 conversion. The
+~95 ms maximum is therefore periodic sensor housekeeping, not a control-loop
+stall. The ~10 ms pre-tick maximum came from other periodic I2C/telemetry
+work and was not attributed individually. Both outputs were confirmed OFF; no
+channel was switched, no output voltage or load was measured, and the smoke
+test is not rail or protection qualification. The map below remains a
+proposal only.
 
 ### Rev-D F405 flash and runtime budgets (WP5)
 
@@ -133,12 +150,14 @@ sector at `0x002000` (`FLASH_CFG_ADDR` in `stm32-bluepill-bringup/src/main.cpp`)
 The separate bring-up scratch sector is `0x001000`. No data is migrated to
 internal flash; loader implementation and recovery testing are deferred.
 
-On F405 USB CDC, `BUDGET` reports `stack_peak` and `stack_budget` in bytes.
-The estimate includes the live frame depth at painting early in `setup()`
-and subsequent stack writes, including interrupts on MSP. The paint covers
-only the linker-reserved 1 KiB stack window, not the heap. A
-`stack_peak>=1024B` reading means the scan reached its floor; it cannot
-measure beyond it or establish a safe margin. Pre-`setup()` peaks are not measured.
+On F405 USB CDC, `BUDGET` reports `stack_peak`, `stack_budget` and
+`stack_headroom` in bytes. Early in `setup()`, firmware paints the free RAM
+from 1 KiB above the heap break up to the live MSP. `stack_budget` is that
+painted span. `stack_peak` is measured from the top of RAM down to the
+deepest changed word, including interrupts on MSP. `stack_headroom` is the
+intact paint left above the current heap break. Heap growth into the paint
+after boot is excluded from the scan. A `>=` peak means no intact paint
+remained, so the peak is a lower bound. Pre-`setup()` peaks are not measured.
 `loop_max_us` and `loop_avg_us` cover completed `loop()` calls since boot,
 including blocking work and interrupts but excluding `setup()` and the
 Arduino core's work outside `loop()`. These are observations, not timing limits.

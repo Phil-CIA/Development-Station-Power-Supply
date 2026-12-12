@@ -7,12 +7,22 @@ namespace runtime_budget {
 
 constexpr uint32_t kStackPaint = 0xA5A5A5A5u;
 
-inline size_t stackPeakBytes(const volatile uint32_t* bottom, size_t painted_words, size_t budget_bytes) {
-  size_t untouched_words = 0;
-  while (untouched_words < painted_words && bottom[untouched_words] == kStackPaint) {
-    ++untouched_words;
-  }
-  return budget_bytes - untouched_words * sizeof(uint32_t);
+// Painted words run upward from `bottom` toward the stack top; `region_bytes`
+// spans `bottom` to the stack top. Words below `skip_words` now belong to the
+// heap, which may have grown into the paint since boot, so they are not read.
+struct StackScan {
+  size_t peak_bytes;       // Stack top down to the deepest changed word.
+  size_t untouched_bytes;  // Painted, still-intact words above the heap.
+  bool saturated;          // No intact paint remained to bound the peak.
+};
+
+inline StackScan scanStack(const volatile uint32_t* bottom, size_t painted_words, size_t skip_words,
+                           size_t region_bytes) {
+  size_t i = skip_words < painted_words ? skip_words : painted_words;
+  const size_t first = i;
+  while (i < painted_words && bottom[i] == kStackPaint) ++i;
+  const size_t untouched = i - first;
+  return {region_bytes - i * sizeof(uint32_t), untouched * sizeof(uint32_t), untouched == 0};
 }
 
 struct LoopTiming {

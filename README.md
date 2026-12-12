@@ -98,8 +98,8 @@ Current power-hardware status:
 per-channel output controls (#141), calibrated telemetry (Part F), and the
 CrowPanel control/dashboard acceptance (#142) are recorded in the firmware
 plan. The WP2 pin/USB boot smoke test passed on the updated F405 image;
-`BUDGET` reports loop timing, but its stack scan saturates at the 1 KiB
-measurement floor and cannot establish stack headroom. See the WP2/WP5 board
+`BUDGET` measured 1,360 B peak main-stack use with ~116 KiB headroom. Its
+~95 ms loop maximum is the 60 s AHT20 refresh. See the WP2/WP5 board
 smoke-test record and remaining Rev-D gates in the firmware plan. PR #143
 keeps unsupported CV status bits clear. The F405 is the only active controller
 target; the F103 profiles are legacy references. Build and smoke-test results
