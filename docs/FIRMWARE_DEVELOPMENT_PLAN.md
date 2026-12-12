@@ -5,14 +5,25 @@ work going forward, replacing "figure it out from old handoff docs" with a
 single tracked list. Follow `docs/SYSTEM_DEVELOPMENT_WORKFLOW.md` for how to
 branch, PR, and merge each item below.
 
-## Immediate execution priority (2026-12-10)
+## Immediate execution priority (2026-12-12)
 
-Fresh-start reset: the AW9523 interrupt diagnostics (#137–#139) are merged
-and parked. The PB14 LOW question is answered with a meter, not more
-firmware. The current firmware stage is per-channel output commands per the
-#128 contract, followed by a first-light bench run (one rail ON, INA telemetry
-vs meter). See the README "Now / Next / Parked" block. Superseded F103/Rev-C
-bucket-evidence issues (#56, #58–#60) are closed.
+The STM32F405 (`f405rg`) is the only active controller target. F103/Blue Pill
+profiles remain legacy reference configurations, not targets for new
+implementation, planning, or validation.
+
+The per-channel output controls and CrowPanel dashboard work are complete for
+this round: PR #141 implemented the controls, the operator accepted Parts G/H
+on 2026-12-11, and PR #142 recorded that acceptance and its evidence gaps.
+PR #143 corrected the unsupported CV status bits; issue #77 is closed for now.
+Do not restart the completed Part G/H work or infer that current-limit
+regulation or hardware OCP was validated. See the README "Now / Next / Parked"
+block and the CrowPanel tracker.
+
+The next active work is the remaining Rev-D implementation and release gates
+tracked under #126. The operator reports the PCB has been ordered and the
+SuperMini footprint is complete; remaining gates are still open. Any physical
+bench work must be selected separately and is not requested by this roadmap.
+Superseded F103/Rev-C bucket-evidence issues (#56, #58–#60) are closed.
 
 Per-channel output contract as implemented (bench steps in
 `docs/REVD_FIRST_LIGHT_RUNSHEET.md`):
@@ -26,7 +37,7 @@ Per-channel output contract as implemented (bench steps in
   readback; failures report `UNKNOWN`, never `OFF`; boot is always OFF.
 - `OUTPUT` no longer drives or persists D9 (heartbeat indicator only).
 
-### Earlier priority record (2026-12-08)
+### Historical priority record (2026-12-08; superseded)
 
 The user reports the assembled Rev-D F405/SuperMini HAT matches the `My_Edits`
 PCB preserved by #130. Limited isolated tests are recorded in the initial
@@ -38,11 +49,11 @@ electrical/fabrication readiness. Keep remaining implementation and bench
 gates under issue #126.
 
 The startup/pin-alignment step is complete (#135, squash-merged as `0da90f1`).
-The current firmware stage is truthful telemetry on `firmware/truthful-telemetry`
-(see "Telemetry validity contract" below); per-channel OUTPUT and UI changes
-remain for a later scoped PR. Do not return to bench-validating the compact F103
-image or optimizing F103 flash usage for future features. The F103 compact and
-full-bench profiles remain build-verified reference configurations.
+At the time, the next firmware stage was truthful telemetry. Subsequent work
+completed per-channel OUTPUT controls (#141), recorded CrowPanel operator
+acceptance (#142), and cleared the unsupported CV status bits (#143). Current
+priority is the remaining Rev-D gates under #126, not F103 profile work.
+The F103 compact and full-bench profiles remain legacy reference configurations.
 
 The existing `f405rg` PlatformIO environment sets
 `STM32_ENABLE_BRINGUP_BENCH_COMMANDS=1`, so the F405 build includes the
@@ -841,8 +852,8 @@ PR description.
 | #36 Fan-control milestone tracker | Bucket 3 | In scope now |
 | #26 CrowPanel display screens | Bucket 4 | In scope now |
 | #76 FNIRSI-inspired fixed-rail visual specification | Bucket 4 | In scope now; user wireframe approval before LVGL implementation |
-| #78 Dual-rail instrument dashboard | Bucket 4 | #76 spec merged (#80); first LVGL Main/Detail implemented on `display/fnirsi-dual-rail-dashboard`, build-verified, not bench-tested; Iset editor is a separate later phase; truthful CV/CC gated by #77 |
-| #77 Fixed-rail current-limiting / CV-CC status validation | Bucket 3 | Source review 2026-12-11: rails are LM2596 voltage-mode bucks with no CC loop (only the LM2596 internal fixed limit); `ILIM CH1/CH2` is a RAM threshold that actuates nothing. STM32 now sends the CV status bits as 0 (reserved). OCP bits mirror one shared AW9523 P0.6/P0.7 fault summary on both channels (not per-channel, not ILIM-related). Stronger claims are blocked on: D17/D20 population/orientation check, POT1–4 thresholds, operator assert/clear capture, and a firmware-readable per-channel fault source. Programming INA3221 alert limits from ILIM would give a shared, non-latching shutdown of both rails — needs a user decision and bench gate. |
+| #78 Dual-rail instrument dashboard | Bucket 4 | **Closed; accepted for this round.** PR #142 records operator acceptance of the dashboard and the Part H evidence gaps (2026-12-11). This does not establish current-limit regulation or protection behavior. |
+| #77 Fixed-rail current-limiting / CV-CC status validation | Bucket 3 | **Closed for now; source review complete.** PR #143 reserves the STM32 CV bits at 0: the LM2596 rails have no user-setpoint CC loop and `ILIM CH1/CH2` is a RAM threshold that actuates nothing. OCP bits mirror one shared AW9523 P0.6/P0.7 fault summary on both channels. Hardware current-limit and per-channel OCP behavior remain unverified; prior source-review blockers include D17/D20 population/orientation, POT1–4 thresholds, trip/clear evidence, and a firmware-readable per-channel fault source. No further #77 bench work is currently scheduled. |
 | #74 / #75 Touch-only Setup interaction and visual clarity | Bucket 4 | #71 closed unmerged. Iset slider + numeric-keypad editor implemented on `display/touch-current-limit-editor` (display-side, existing `ILIM`/`GET ILIM`; no voltage editor or manual CV/CC selector): build-verified, NOT bench-tested; Setup keeps its own screen but shares the editor's tracked write. Other #75 Setup-affordance items stay open |
 | #73 VSET / recovery-MODE request | Bucket 4 | VSET is not required by the fixed-rail UI plan; re-scope before execution. Recovery modes remain separate under #14 |
 | #40 CrowPanel startup test | Bucket 4 | In scope now |
@@ -886,7 +897,7 @@ behavior and does not close any bench exit criterion.
 | Rail V/I telemetry read (INA3221) | ✅ Done | `stm32-bluepill-bringup/src/main.cpp` | Real hardware reads for +5V and +3.3V rails. |
 | Extended UART telemetry frame, STM32 → display | ✅ Implemented both ends | `stm32-bluepill-bringup/src/main.cpp` (`publishTelemetry`) + `crowpanel-43-bringup/src/disp_link_slave.cpp` (`parseFrame`) | Frame layouts match on both ends and STM32 target now builds. Bench end-to-end capture remains required for bucket exit evidence. |
 | CrowPanel LVGL UI skeleton (Splash/Setup/Main/Graph/Settings) | ✅ Done | `crowpanel-43-bringup/src/main.cpp` | All five screens exist and navigate. |
-| CrowPanel Main/Graph screens bound to live telemetry | ⚠️ Partially implemented | `crowpanel-43-bringup/src/main.cpp` | Graph screen: strip-recorder Graph (D5a/D5b merged: PSRAM history, four pens, feed rate, pause, pen show/hide) plus per-channel Micro view (D5c, `phil-cia-crowpanel-strip-recorder-microview`: Detail/Graph entry, separate V/I bands and axes, autoscale with hysteresis; builds and was flashed and user-reviewed as good enough for this iteration; individual checks are not itemised, see the screens tracker). Main is now the fixed-rail dashboard (CH1 +5 V / CH2 +3.3 V cards, per-rail confirmed `I LIMIT`, status that never asserts CC, `STOP ALL` with host-reported `CH1/CH2 ON|OFF|?` summary; per-channel ON (two-step confirm) / OFF on Detail per #128, build-verified, bench pending) with a single-channel detail screen (selected-rail V/I chart, read-only nominal and confirmed Iset). Build-verified only; bench evidence pending. A demo generator (labelled DEMO, centered on 5 V / 3.3 V) remains for use without an STM32. |
+| CrowPanel Main/Graph screens bound to live telemetry | ⚠️ Implemented; accepted for this round | `crowpanel-43-bringup/src/main.cpp` | Graph screen: strip-recorder Graph (D5a/D5b merged: PSRAM history, four pens, feed rate, pause, pen show/hide) plus per-channel Micro view (D5c, `phil-cia-crowpanel-strip-recorder-microview`: Detail/Graph entry, separate V/I bands and axes, autoscale with hysteresis; builds and was flashed and user-reviewed as good enough for this iteration; individual checks are not itemised, see the screens tracker). Main is the fixed-rail dashboard (CH1 +5 V / CH2 +3.3 V cards, per-rail confirmed `I LIMIT`, status that never asserts CC, `STOP ALL` with host-reported `CH1/CH2 ON|OFF|?` summary; per-channel ON (two-step confirm) / OFF on Detail per #128). Operator acceptance of the dashboard and controls is recorded in PR #142; see the screens tracker for Part G/H evidence limits. Acceptance does not validate user-setpoint current regulation or OCP. A demo generator (labelled DEMO, centered on 5 V / 3.3 V) remains for use without an STM32. |
 | Fault/status reporting (OVP/OCP/OTP, output-enable, CV/CC) | ⚠️ Runtime-derived, AW9523-interrupt sourced; Bucket 3 evidence pending | `stm32-bluepill-bringup/src/main.cpp` (telemetry publish path) | `status` and `protection_flags` are computed from live state (channel enable, OVP thresholds, thermal warn/OTP). CV status bits are always 0 (#77: no hardware CV/CC source); both OCP bits carry the same shared AW9523 fault summary. Rev-C fault path uses AW9523 input + `AW9523_INT` (`PB7`) to signal MCU fault handling; direct STM32 `FAULT_CRITICAL_SUM` GPIO remains disabled (`PIN_FAULT_CRITICAL_SUM = -1`). Bucket 3 remains evidence-pending until B3-S2/B3-S3/B3-S4/B3-S5 assert+clear artifacts are attached in `docs/firmware-buckets/bucket-3-fault-scope.md`. |
 | Fan control + tach contract (Rev-C) | ⚠️ Hardware control path only, no tach net | `hardware/kicad/dsp-regulator-hat-rev-c/DSP-Regulator-HAT-RevC.net` + `docs/STM32_BLUEPILL_PIN_TABLE.md` | Current Rev-C J7 is a 2-pin fan control connector and does not expose a dedicated tach signal. Treat fan as open-loop for this revision unless hardware adds a tach net. Draft behavior spec (curve, ramp limits, fail-safe, bench criteria): `docs/FAN_CONTROL_DEFINITION.md` (issue #28). |
 | Rail auto-range (low/high shunt path) | ⚠️ Reference only, not ported | `src/rev1/main.cpp` | Exists and works on the legacy ESP32 firmware. Needs a design decision before porting (see Milestone 3). |
@@ -898,7 +909,7 @@ behavior and does not close any bench exit criterion.
 | Display → host command channel (`CMD:`/`ACK:`/`ERR:`/`EVT:`) | ⚠️ Expanded and in use | `stm32-bluepill-bringup/src/main.cpp` + `crowpanel-43-bringup/src/disp_link_slave.*` + `crowpanel-43-bringup/src/main.cpp` | Parser/framing is now wired to Setup UI flow: `OUTPUT`/`ILIM` write commands plus `GET OUTPUT`, `GET ILIM CH1|CH2`, `GET STATE`, and additive `GET CFGREC` readback commands with ACK/ERR/EVT parsing on the display. Fault transitions now emit immediate `EVT:FAULT TRIP` / `EVT:FAULT CLEAR` from the AW9523 interrupt path. Bench validation remains open. |
 | Bring-up diagnostics + recovery hints (Bucket 6) | ⚠️ In progress | `stm32-bluepill-bringup/src/main.cpp` | Startup and manual `DIAG` now emit compact contract/health snapshots (including Rev-C AW9523 fault-path mode) for repeatable bench log capture; richer recovery-path coverage remains open for follow-on work. |
 | Custom front-panel board (ESP32-C6) UDI + LVGL rewrite | ❌ Not started | `src/rev1/display_main.cpp` | Paused/secondary path. Needs the Phase 3 rewrite described in `docs/display-project/README.md` before it reaches parity with CrowPanel. |
-| STM32 F103 flash profiles and F405 transition baseline | ✅ F103 profiles and F405 target build-verified; startup/pin-alignment check completed for F405 | `stm32-bluepill-bringup/` | `bluepill_f103c8` is the compact F103 profile (bench-only shell commands disabled); `bluepill_f103c8_bench` retains the full bench shell. Their complete-image ceilings are 52,428 B and 65,536 B respectively, checked in CI with ELF-span cross-checks and checker unit tests. Reconciled builds measured 44,944 / 65,536 B PlatformIO flash and 2,000 B RAM for compact, and 52,236 / 65,536 B and 2,000 B RAM for full-bench; complete images were 45,264 B and 52,556 B. Compact-profile bench validation is intentionally not the next milestone. The `f405rg` environment enables the full bring-up command set, measured at 66,084 / 1,048,576 B flash and 6,428 / 131,072 B RAM after the Rev-D pin alignment; the 66,540-byte image passed OpenOCD verification and independent readback. Boot software state was OFF and AW P0.0/P0.5 read low; subsequent operator `OUTPUT ON` changed software state and likely saved `d9=ON`, but drove only the P1.0 indicator path. No meter or gate-level measurement verified channel state, and fault/protection qualification remains open. No source rollback is needed to restore commands hidden only in the compact F103 profile. PR #135 aligns selected F405 startup pin ownership; broader schematic/PCB reconciliation, telemetry, intended rail-control behavior, the custom loader, and runtime stack/heap headroom remain open under #126. |
+| STM32F405 active controller target | ✅ Active target; F405 startup and first-light work recorded | `stm32-bluepill-bringup/` (`f405rg`) | The F405 is the sole active controller target. Its Rev-D pin alignment is recorded in PR #135; per-channel control, loaded rail operation, and calibrated telemetry are recorded in the later bench sections. Remaining implementation and release gates are tracked under #126. F103/Blue Pill profiles and their CI size checks are retained as legacy references only, not as active targets for planning or validation. |
 | CrowPanel host link transport (#93, Bucket 4) | ✅ Implemented; user-reported repeated powered/connected uploads | `crowpanel-43-bringup/src/disp_link_slave.cpp` (`DISP_LINK_SLAVE_USE_UART0 = 0`) | Default moved to UART1 (IO19/IO20) so the Blue Pill no longer shares UART0 with the CH340K programmer; requires the split-connector cable and K1 setting in `docs/DISPLAY_INTERFACE_STANDARD.md`. Current closeout evidence is user-reported repeated guarded uploads with CrowPanel + Blue Pill both connected and powered. Structured stress checks (wrong-target rejection, reset/recovery combinations, and explicit UART1 ACK/ERR round-trip capture) are still open follow-up evidence, not pass criteria for this closure. |
 
 ## Milestones and branches

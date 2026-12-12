@@ -160,10 +160,12 @@ git switch -c <b> archive/<b>
 ## Firmware build checks
 
 `.github/workflows/platformio-build.yml` runs on main pushes and PRs, with
-manual dispatch available. It builds the root display target, CrowPanel,
-both maintained F103 profiles, and F405. It also tests the STM32 size-budget
-checker and enforces F103 image/RAM budgets. CI build success is not evidence
-of board compatibility or bench validation.
+manual dispatch available. It builds the root display target, CrowPanel, the
+F405 target, and retained F103 reference profiles; it also checks the
+historical F103 size budgets. The STM32F405 (`f405rg`) is the only active
+controller target. F103 CI results are legacy compatibility/reference
+coverage, not a target for new planning or hardware validation. CI build
+success is not evidence of board compatibility or bench validation.
 
 ## Definition of done for a merged PR
 

@@ -13,7 +13,7 @@ This is the active working repo for the full bench-supply platform, not just a s
 - USB hub board files and next-iter reference cleanup
 - bring-up notes, pin maps, and display evaluation references
 
-## Now / Next / Parked (2026-12-10)
+## Now / Next / Parked (2026-12-12)
 
 Start here. Detailed evidence limits are in the sections below and in
 `docs/FIRMWARE_DEVELOPMENT_PLAN.md`.
@@ -26,18 +26,30 @@ calibrated telemetry current matches a series ammeter within 1% (CH1
 `docs/FIRMWARE_DEVELOPMENT_PLAN.md`, steps in
 [docs/REVD_FIRST_LIGHT_RUNSHEET.md](docs/REVD_FIRST_LIGHT_RUNSHEET.md).
 
-**Now — CrowPanel output controls** (#128/#78): Main = STOP ALL only, Detail =
-two-step ON and OFF per channel, live V/I. The current panel still sends the
-rejected legacy `OUTPUT ON`.
+**Done for this round — CrowPanel controls/dashboard (#128/#78):** PR #141
+implemented per-channel controls; the operator accepted Parts G/H on
+2026-12-11 and PR #142 recorded the acceptance and evidence gaps. Issues #128
+and #78 are closed. PR #143 corrected unsupported CV telemetry; #77 is closed
+for now. These closures do not prove user-setpoint current regulation or
+hardware OCP behavior. The remaining limits are recorded in the firmware plan
+and CrowPanel tracker; no further Part G/H tests are currently scheduled.
 
-**Next:** CV/CC truth (#77); VSET/MODE (#73); incoming 12 V monitor reads
-0.7–1.5 V below the meter (console-only, uncalibrated).
+**Active controller target:** STM32F405 (`f405rg`) on Rev-D. F103/Blue Pill
+profiles remain in the repository as legacy reference configurations, not
+active targets for implementation, planning, or validation.
+
+**Next — Rev-D transition gates (#126):** continue the remaining source,
+firmware, electrical, loader, PCB and release-gate work. The operator reports
+the Rev-D PCB has been ordered and the SuperMini footprint is complete; those
+reports do not close the other #126 gates. Select any bench work separately;
+this roadmap update does not request or imply new physical tests.
 
 **Parked** (label `parked`): fan control (#31–#36), startup self-tests
 (#37–#40), WiFi clock (#82), next hardware revision (#95), spare-ADC rails
-(#122), LED policy (#125). F103 profile work stays closed.
+(#122), LED policy (#125). VSET/MODE (#73) is not part of the fixed-rail plan
+unless explicitly re-scoped.
 
-## Current restart direction (2026-12-08)
+## Historical restart context (2026-12-08)
 
 The user reports the assembled Rev-D STM32F405/SuperMini HAT matches the
 preserved `My_Edits` PCB. Limited isolated tests have demonstrated ST-Link
@@ -57,7 +69,7 @@ The project has shifted to a bring-up-first path.
 - Connector contract verification passing (10 signal mappings validated across regulator↔HAT interface)
 - Both RegulatorRevB and HAT-RevB boards electrically verified and ready for order prep
 
-Current plan:
+Original bring-up-first direction (context):
 1. Use the hardware already built as the learning and validation baseline
 2. Keep Rev-B bench work in proven bypass states while Rev-C electrical issues are closed
 3. Complete Rev-C regulator and HAT design validation before PCB fabrication release
@@ -82,12 +94,14 @@ Current power-hardware status:
 - **Rev-D HAT is a hardware-first deliverable:** bare STM32F405RG LQFP64 plus the actual Teyleten Robot ESP32-C3 SuperMini are selected. The October 15 decisions in [#126](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/126) select native F405 USB CDC replacing CH340, a separate custom F405 loader over UART4 (PC10 TX to C3 GPIO0 RX; PC11 RX from GPIO1 TX), and independent ST-Link recovery. They supersede the October 13-14 USB-deferred/bare-MINI-1U proposals. The manually maintained `My_Edits` schematic, project and PCB are preserved under `hardware/kicad/dsp-regulator-hat-rev-d-full/`; the historical partial starter is not a substitute. Firmware pin alignment, electrical/footprint qualification, PCB/DRC, and remaining bench validation are open under #126; existing-indicator policy is [#125](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/125). See `docs/HAT_CONTROLLER_EVALUATION.md` for the reconciliation and historical review boundary. Limited bench observations above do not establish fabrication readiness.
 - `docs/DEV_STATION_HANDOFF_2026-08-14.md` is historical Rev-B/C context, not the current Rev-D restart checklist.
 
-**Immediate firmware priority (2026-12-08):** The Rev-D F405 startup/pin-alignment
-stage is recorded in PR #135. The next firmware stage is telemetry work, tracked
-separately; the limited startup evidence does not establish telemetry, rail
-control, protection, or electrical/fabrication qualification. Do not return to
-F103 profile optimization. See `docs/FIRMWARE_DEVELOPMENT_PLAN.md` and issue
-#126 for remaining gates.
+**F405 firmware status (updated 2026-12-12):** startup/pin alignment (#135),
+per-channel output controls (#141), calibrated telemetry (Part F), and the
+CrowPanel control/dashboard acceptance (#142) are recorded in the firmware
+plan. PR #143 keeps unsupported CV status bits clear. Remaining Rev-D
+implementation and release gates are tracked under #126. The F405 is the only
+active controller target; the F103 profiles are legacy references. Build and
+operator acceptance evidence do not establish current-limit regulation,
+protection qualification, or full electrical/fabrication readiness.
 
 ## Hardware scope in this repo
 

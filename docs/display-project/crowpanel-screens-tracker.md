@@ -22,10 +22,15 @@ merged PR so the next session can rebase / continue cleanly.
 - All host↔display messaging must conform to the UDI framing
   (`CMD:` / `ACK:` / `EVT:` / `ERR:`).
 
-## Output control (#128) — panel side implemented, Part G complete per operator
+## Output control (#128) — complete for this round; operator accepted
 
 Supersedes every "shared OUTPUT" description further down (those sections are
 kept as history). Host side merged in PR #140; panel side merged in PR #141.
+The operator accepted Parts G/H on 2026-12-11; PR #142 records that acceptance
+and the remaining evidence gaps. Issues #128 and #78 are closed. No further
+Part G/H tests are currently scheduled. Acceptance does not establish
+user-setpoint current regulation or hardware OCP behavior; see #77's source
+review and the Rev-D gates under #126.
 
 - **Main**: top-bar `STOP ALL` (red while any channel is ON or `?`). Sub-line
   shows the host-reported state, e.g. `CH1 ON  CH2 OFF`; unknown is `?`,
