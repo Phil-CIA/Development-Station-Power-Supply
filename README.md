@@ -91,17 +91,20 @@ Current power-hardware status:
 - The Rev-B HAT current-range switch remains bypassed pending MOSFET pinout and Vgs validation.
 - HAT Rev-C implements four-channel differential OCP with dual INA2180A2 amplifiers and dual TLV1702 comparators.
 - HAT Rev-C's 2026-08-14 clean ERC is superseded: a 2026-09-21 check found 82 ERC violations and 161 DRC violations plus 129 unconnected items (see RB-012). RB-012 remains a PCB release gate for Kelvin routing, bypassing, thresholds, hysteresis, footprints, and final DRC/connectivity validation.
-- **Rev-D HAT is a hardware-first deliverable:** bare STM32F405RG LQFP64 plus the actual Teyleten Robot ESP32-C3 SuperMini are selected. The October 15 decisions in [#126](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/126) select native F405 USB CDC replacing CH340, a separate custom F405 loader over UART4 (PC10 TX to C3 GPIO0 RX; PC11 RX from GPIO1 TX), and independent ST-Link recovery. They supersede the October 13-14 USB-deferred/bare-MINI-1U proposals. The manually maintained `My_Edits` schematic, project and PCB are preserved under `hardware/kicad/dsp-regulator-hat-rev-d-full/`; the historical partial starter is not a substitute. Firmware pin alignment, electrical/footprint qualification, PCB/DRC, and remaining bench validation are open under #126; existing-indicator policy is [#125](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/125). See `docs/HAT_CONTROLLER_EVALUATION.md` for the reconciliation and historical review boundary. Limited bench observations above do not establish fabrication readiness.
+- **Rev-D HAT is a hardware-first deliverable:** bare STM32F405RG LQFP64 plus the actual Teyleten Robot ESP32-C3 SuperMini are selected. The October 15 decisions in [#126](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/126) select native F405 USB CDC replacing CH340, a separate custom F405 loader over UART4 (PC10 TX to C3 GPIO0 RX; PC11 RX from GPIO1 TX), and independent ST-Link recovery. They supersede the October 13-14 USB-deferred/bare-MINI-1U proposals. The manually maintained `My_Edits` schematic, project and PCB are preserved under `hardware/kicad/dsp-regulator-hat-rev-d-full/`; the historical partial starter is not a substitute. The firmware pin map is source-aligned and the updated image awaits its bench check; the UART4 loader remains deferred. See the [#126 gate ledger](docs/FIRMWARE_DEVELOPMENT_PLAN.md#issue-126-gate-ledger-2026-12-12) for remaining gates; existing-indicator policy is [#125](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/125). See `docs/HAT_CONTROLLER_EVALUATION.md` for the reconciliation and historical review boundary. Limited bench observations above do not establish fabrication readiness.
 - `docs/DEV_STATION_HANDOFF_2026-08-14.md` is historical Rev-B/C context, not the current Rev-D restart checklist.
 
 **F405 firmware status (updated 2026-12-12):** startup/pin alignment (#135),
 per-channel output controls (#141), calibrated telemetry (Part F), and the
 CrowPanel control/dashboard acceptance (#142) are recorded in the firmware
-plan. PR #143 keeps unsupported CV status bits clear. Remaining Rev-D
-implementation and release gates are tracked under #126. The F405 is the only
-active controller target; the F103 profiles are legacy references. Build and
-operator acceptance evidence do not establish current-limit regulation,
-protection qualification, or full electrical/fabrication readiness.
+plan. The WP2 pin/USB boot smoke test passed on the updated F405 image;
+`BUDGET` measured 1,360 B peak main-stack use with ~116 KiB headroom. Its
+~95 ms loop maximum is the 60 s AHT20 refresh. See the WP2/WP5 board
+smoke-test record and remaining Rev-D gates in the firmware plan. PR #143
+keeps unsupported CV status bits clear. The F405 is the only active controller
+target; the F103 profiles are legacy references. Build and smoke-test results
+do not establish current-limit regulation, protection qualification, or full
+electrical/fabrication readiness.
 
 ## Hardware scope in this repo
 
