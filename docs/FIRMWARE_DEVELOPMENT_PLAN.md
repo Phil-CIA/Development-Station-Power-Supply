@@ -180,6 +180,37 @@ application, which still had pin conflicts at the time.
 | Connected main board | User subsequently reported powering the HAT from the main board and connecting I2C. The diagnostic repeatedly received ACKs at `0x40`, `0x41`, and `0x58`, expected by the existing firmware for two INA3221s and an AW9523, while AHT20 readings continued. The actual main-board revision and wiring were not independently verified. ACKs do not identify devices or validate INA measurements, AW outputs, bus voltage/pull-ups, rail sharing, or safe operation. |
 | CrowPanel UDI | The isolated F405 diagnostic was flashed and verified on 2026-12-04. Two Setup refreshes each produced all three `ACK:DIAG GET ...` responses on the panel console; `EVT:DIAG READY` was also observed. These replies contain no output or current-limit values. Clean-restart behavior, malformed-input handling on hardware, telemetry and control remain unverified. See the [display tracker](display-project/crowpanel-screens-tracker.md#live-uart-diagnostic). |
 
+#### Rev-D F405/SuperMini qualification (#147, 2026-12-12)
+
+**Read-only repeat on the installed image** (reported flashed in [PR #146][revd-146];
+flash contents were not re-verified): Windows enumerated F405 USB CDC
+`0483:5740` on COM4. `BOOTLOG` ended without truncation and replayed
+`output: boot CH1=OFF CH2=OFF` and `[CFG] REC r=O d=0 s=0`.
+`CMD:GET OUTPUT` returned `ACK:OUTPUT CH1=OFF CH2=OFF`; `QSTATE` returned
+`p0=0x00 c0=0xC0`. `BUDGET` reported `stack_peak=1360B stack_budget=119744B
+stack_headroom=118384B`, `loop_max_us=94466 loop_avg_us=2`. `CALSHOW` matched
+the boot calibration (`ig5=0.74194`, `ig3=0.70602`). No image, configuration,
+output state, power, or wiring was changed. Neither register readback nor
+replaying an earlier boot establishes output voltage or reset/halt safety.
+
+| Open check | Evidence still needed |
+|---|---|
+| Reset, brownout, and ST-Link halt | With an attended, current-limited bench and no external loads, capture both terminal voltages during reset, brownout and recovery, and while halted. Record the pre-event state separately; an OFF-to-OFF test does not prove an enabled output turns off. The Rev-C netlist pulls regulator AW9523 reset up through R42 independently of F405 NRST, so a powered expander may retain its commanded state while the F405 is reset or halted. Do not assume boot cleanup runs during either event. |
+| Power-cycle persistence | Record `CALSHOW` before and after a verified cold power cycle with alternate feeds removed. After restart, record `[CFG] REC` and `CMD:GET OUTPUT` too. A successful load in the replayed boot log does not document a controlled power cycle. |
+| C3-only USB back-feed | With the HAT isolated from the main board and normal power removed, measure `+5V_Boot` before and with only the SuperMini USB connected. If the rail rises, resolve the back-feed before dual-USB testing. |
+| Main-board drive of HAT J12.3 | The [committed Rev-C regulator netlist](../hardware/kicad/dsp-regulator-rev-c/DSP-Regulator-RevC.net) shows regulator J7.3 on `+3.3V Boot` feeding loads, with no regulator output on that net. The [HAT desk review](../hardware/kicad/dsp-regulator-hat-rev-d-full/README.md#electrical-desk-review-from-the-my_edits-netlist) shows U15 driving it on HAT J12.3. Identify the fitted main-board revision and measure its side with the HAT disconnected before confirming there is no second source. |
+| F405 + C3 dual USB | After the power-path checks, confirm both devices enumerate and the F405 still answers `CMD:GET OUTPUT`; record C3 communication and any disconnects or resets with both cables attached. Do not infer C3 UART integration from USB enumeration. |
+| Fitted R1/R2 and SuperMini fit | Verify actual resistor values (PCB 470 Ω/150 Ω vs schematic 2.2 kΩ/1.5 kΩ), hole alignment, connector/body and cable clearance, installed height, and antenna clearance in the intended assembly. |
+| USB clock | Keep the installed HSI image for baseline qualification; enumeration alone does not qualify USB FS timing. Recommend the fitted 8 MHz HSE as the USB clock source in a separate firmware change once the [#146][revd-146] firmware is on `main`, with an observable HSI fallback for recovery. Confirm HSE is selected on cold start and check fallback separately; do not count HSI fallback as USB timing qualification. |
+| Fan PWM/tach | PB5/PB13 are routed but the installed firmware does not exercise them. Active PWM and tach checks need a fan-capable test image. |
+| Fault latency | Only measure a confirmed fault path supported by the fitted hardware; record the stimulus and response at the bench. Neither shared fault status nor an output change qualifies OCP or current-limit regulation ([#77](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/77)). |
+
+Loader update-interruption tests are outside #147. PR #146 merged into the
+completion-plan branch, not `main`; do not assume a fresh `main` build
+reproduces the installed image.
+
+[revd-146]: https://github.com/Phil-CIA/Development-Station-Power-Supply/pull/146
+
 #### Rev-D first light (2026-12-10)
 
 Image: `f405rg` from PR #140 at `7e00935a148fdedce00f2275f27c2aef2dc17e07`;
