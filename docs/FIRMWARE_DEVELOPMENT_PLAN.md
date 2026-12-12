@@ -77,14 +77,14 @@ and Rev-E findings go to #95. No gate is upgraded by this ledger alone.
 | # | Gate | Status | Evidence / remaining gap |
 |---|---|---|---|
 | 1 | Preserve source; reconcile docs | Done (this round) | C: My_Edits `.kicad_sch/.kicad_pro/.kicad_pcb` committed (#130); git blobs match the recorded SHA-256. Rev-D README now leads with My_Edits as authority; pin contract carries the as-built map. |
-| 2 | SuperMini symbol → footprint → PCB, mechanical | Geometry done; caveats open | C: footprint committed and used by U2 in the PCB. O: footprint complete, PCB ordered, board assembled and matches the PCB. Open (bench issue): hole fit, USB/body envelope, height, antenna clearance; C3 operated over its USB and UART4 only (gate 6), no radio use on record. |
-| 3 | Electrical qualification | Desk review done; bench items open | C: [desk review](../hardware/kicad/dsp-regulator-hat-rev-d-full/README.md#electrical-desk-review-from-the-my_edits-netlist) (crystal/load, VCAP, decoupling, reset/boot, USB-C Rd/ESD/VBUS isolation, PA9 divider, C3 signals). B: `+3.3V Boot` 3.28 V; USB CDC enumerates; WS2812B works without a level shifter (no margin proof). Open: firmware runs from HSI, not the fitted HSE; C3 USB back-feed of `+5V_Boot`; U15 vs J12.3 shared 3.3 V rail; fitted R1/R2 values. |
+| 2 | SuperMini symbol → footprint → PCB, mechanical | Done (#147) | C: footprint committed and used by U2 in the PCB. O: footprint complete, PCB ordered, board assembled and matches the PCB. B (#147, 2026-12-12): operator reports hole fit, envelope, height and antenna clearance OK; C3 operated over its USB and UART4 only (gate 6), no radio use on record. |
+| 3 | Electrical qualification | Desk review and #147 bench done; HSE open | C: [desk review](../hardware/kicad/dsp-regulator-hat-rev-d-full/README.md#electrical-desk-review-from-the-my_edits-netlist) (crystal/load, VCAP, decoupling, reset/boot, USB-C Rd/ESD/VBUS isolation, PA9 divider, C3 signals). B: `+3.3V Boot` 3.28 V; USB CDC enumerates; WS2812B works without a level shifter (no margin proof). B (#147): C3 USB back-feeds `+5V_Boot` (4.67 V, by design); main board J7.3 reads 0 V, so U15 is the sole `+3.3V Boot` source; R1/R2 fitted 470 Ω/150 Ω. Open: HSI clock (#152). |
 | 4 | Pin ownership ↔ firmware | WP2 source aligned; boot/console smoke test passed | C: [as-built pin map](HAT_REVD_PIN_AND_SUPPORT_CONTRACT.md#as-built-my_edits-pin-map-2026-12-12); F405 console is USB CDC only, PB6/PB7/PD2 remain unconfigured, PC0/PC1 definitions removed, and UART4 initializes without sending boot text. B (2026-12-12): flashed by ST-Link (`Verified OK`); USB CDC enumerated; non-truncated `BOOTLOG` includes AW INT HIGH and `output: boot CH1=OFF CH2=OFF`; `CMD:GET OUTPUT` read back both channels OFF. No rails were switched or voltage-tested; see the smoke-test record below. |
 | 5 | Custom UART4 loader + recovery | Deferred (new issue) | B: ST-Link program/verify works. No loader design or code. |
 | 6 | C3 comms/network | Link done (#148); network deferred | C: `esp32c3-supermini-bridge/` (env `esp32c3`, CI-built): USB CDC ↔ UART4 bridge, `C3:PING`/`C3:INFO` local stub. F405 serves a read-only UART4 `CMD:` link (`PING`, `ECHO`, `GET OUTPUT/STATE/ILIM`; writes → `ERR:READONLY`); console `C3` counters; f405rg UART buffers 256 B. B (2026-12-12): F405 flash backed up, then flashed by ST-Link (`Verified OK`); C3 (MAC `e8:3d:c1:83:58:34`) flashed over its USB. `scripts/c3_link_check.py` passed all PC → C3 → F405 checks and a 30 s burst (2,776/2,776 echoes, 0 overflows). Loop timing read over SWD: average 2.54 µs idle vs 2.57 µs during the burst; `loop_max_us` stayed 95,456 (AHT20 refresh). Reflashing the C3 while the F405 ran did not reset the F405 (link counters continuous, no junk lines); outputs read back OFF throughout. Open: network role (#82), raw UART4 loader transport (gate 5). |
 | 7 | Memory/runtime budgets | WP5 done; stack and loop measured on board | C: `pio run -e f405rg` reports 70,308 B of 1 MiB flash and 10,300 B of 128 KiB static RAM. B (2026-12-12): `BUDGET` reports `stack_peak=1360B stack_budget=119744B stack_headroom=118384B`; `loop_max_us` was 10,297 before the first 60 s summary and 94,466 after it, with `loop_avg_us=2`. The roughly 95 ms maximum comes from the 60 s AHT20 refresh (fixed 80 ms conversion wait), not from a control-loop stall. Peak stack exceeds the linker's 1 KiB `_Min_Stack_Size` reservation; see the [WP5 measurement record](#rev-d-f405-wp2wp5-board-smoke-test-2026-12-12). The proposed flash map does not change the deployed layout. |
 | 8 | Layout / DRC / connectivity | Done (retrospective) | C: KiCad 10.0.6 ERC 4 errors (unflagged unused pins) / 8 warnings; refilled DRC 0 unconnected, 16 violations (0.15 mm neck-downs, J8 hole clearance) and 4 value-only parity warnings. Run after ordering; findings feed #95. |
-| 9 | Bench validation | Partial; rest deferred (new issue) | B: boot OFF readback, CH1/CH2 switching no-load and 10 Ω, calibrated current within 1 %, CrowPanel control accepted. Deferred: reset/brownout, safe outputs on reset/halt, USB + C3 coexistence, persistence across power cycles, loader update interruption, fault latency (needs #77 hardware). |
+| 9 | Bench validation | Partial; rest deferred (new issue) | B: boot OFF readback, CH1/CH2 switching no-load and 10 Ω, calibrated current within 1 %, CrowPanel control accepted. B (#147): persistence across a cold power cycle, F405 + C3 dual USB, boot-OFF after reset. Found: outputs hold their last state while the F405 is held in reset or halted (#153). Deferred: brownout and halt tests (#153), loader update interruption (UART4 loader issue), fault latency (#77/#95). |
 | 10 | Indicator policy | Parked | Tracked in #125. |
 
 Superseded checklist notes: the UART4 routing (`PC10 → GPIO0`,
@@ -179,6 +179,49 @@ application, which still had pin conflicts at the time.
 | Local I2C | PB8/SCL and PB9/SDA at 100 kHz accessed the on-HAT AHT20 at `0x38`; repeated status `0x18` and plausible temperature/humidity readings were observed. The diagnostic does not validate measurement accuracy or check the frame CRC. |
 | Connected main board | User subsequently reported powering the HAT from the main board and connecting I2C. The diagnostic repeatedly received ACKs at `0x40`, `0x41`, and `0x58`, expected by the existing firmware for two INA3221s and an AW9523, while AHT20 readings continued. The actual main-board revision and wiring were not independently verified. ACKs do not identify devices or validate INA measurements, AW outputs, bus voltage/pull-ups, rail sharing, or safe operation. |
 | CrowPanel UDI | The isolated F405 diagnostic was flashed and verified on 2026-12-04. Two Setup refreshes each produced all three `ACK:DIAG GET ...` responses on the panel console; `EVT:DIAG READY` was also observed. These replies contain no output or current-limit values. Clean-restart behavior, malformed-input handling on hardware, telemetry and control remain unverified. See the [display tracker](display-project/crowpanel-screens-tracker.md#live-uart-diagnostic). |
+
+#### Rev-D F405/SuperMini qualification (#147, 2026-12-12)
+
+**Read-only repeat on the installed image** (reported flashed in [PR #146][revd-146];
+flash contents were not re-verified): Windows enumerated F405 USB CDC
+`0483:5740` on COM4. `BOOTLOG` ended without truncation and replayed
+`output: boot CH1=OFF CH2=OFF` and `[CFG] REC r=O d=0 s=0`.
+`CMD:GET OUTPUT` returned `ACK:OUTPUT CH1=OFF CH2=OFF`; `QSTATE` returned
+`p0=0x00 c0=0xC0`. `BUDGET` reported `stack_peak=1360B stack_budget=119744B
+stack_headroom=118384B`, `loop_max_us=94466 loop_avg_us=2`. `CALSHOW` matched
+the boot calibration (`ig5=0.74194`, `ig3=0.70602`). No image, configuration,
+output state, power, or wiring was changed. Neither register readback nor
+replaying an earlier boot establishes output voltage or reset/halt safety.
+
+##### Bench results (2026-12-12, closes #147)
+
+Setup: Rev-C regulator + Rev-D HAT, 12 V current-limited bench supply, no
+loads. Image: `f405rg` from `main` after the #148 UART4 link (PR #151);
+console readback over F405 USB CDC (COM4). Voltages are operator meter
+readings.
+
+| Check | Setup and stimulus | Observed | Result |
+|---|---|---|---|
+| Reset (S1 held) with CH1 ON | CH1 ON at no load (`QSTATE p0=0x02`); hold HAT S1, then release | CH1 5 V before, **5 V while held**, 0 V ~3 s after release; `BOOTLOG` `output: boot CH1=OFF CH2=OFF`, `p0=0x00` | **Pass on release; fails safe-while-held.** The regulator AW9523 latches gate state (its `~RST` is not tied to F405 NRST). Tracked in [#153](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/153) |
+| ST-Link halt with output ON | Not run (owner decision) | Same latch mechanism as reset-held: outputs keep their last state for the whole halt | **Deferred → #153** |
+| Brownout | Not run | No slow input-dip test performed | **Deferred → #153** |
+| Power-cycle persistence | 12 V off and all USB (F405, C3, CrowPanel) unplugged ~10 s; restore 12 V + F405 USB | `[CFG] Loaded`, `[CFG] REC r=O d=0 s=0`; `CALSHOW` unchanged (`ig5=0.74194`, `ig3=0.70602`); boot and live `GET OUTPUT` both OFF | **Pass** |
+| C3-only USB back-feed | HAT isolated, 12 V and other USB off; SuperMini USB only | `+5V_Boot` 0 V → **4.67 V** with C3 USB → 0.0112 V unplugged | **Pass (by design)**: owner confirms the SuperMini powers `+5V_Boot` intentionally |
+| Main board drives J12.3? | HAT unplugged, Rev-C main board on 12 V; measure regulator J7.3 (`+3.3V Boot`) | **0 V** | **Pass**: main board does not source the rail; U15 on the HAT is the only source |
+| F405 + C3 dual USB | Both USB connected; #148 bench run (PR #151) | Both enumerate; PC→C3→F405 echo 2776/2776; reflashing C3 did not reset F405; outputs OFF throughout | **Pass** |
+| Fitted R1/R2 | Operator check of fitted parts | **470 Ω / 150 Ω** (PCB values, not schematic 2.2 kΩ/1.5 kΩ) | **Recorded**; schematic parity fix goes to #95 |
+| SuperMini mechanical | Holes, USB/body envelope, height, antenna clearance | Operator: OK | **Pass** |
+| USB clock (HSI → HSE) | Owner decision | Firmware still on HSI; USB FS timing not qualified | **Deferred → [#152](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/152)** |
+| Fan PWM/tach | Owner decision | Not exercised | **Deferred** to parked fan issues (#31–#36) |
+| Fault latency | Owner decision | No per-channel, firmware-readable fault path on the fitted hardware | **Deferred** (#77 limits; Rev-E #95) |
+
+No overload, OCP, or current-limit qualification is implied.
+
+Loader update-interruption tests are outside #147. PR #146 merged into the
+completion-plan branch, whose content landed on `main` with the #145 squash
+(`main` at `2bc4a7c` has the same tree as #146's merge `cd8e41b`).
+
+[revd-146]: https://github.com/Phil-CIA/Development-Station-Power-Supply/pull/146
 
 #### Rev-D first light (2026-12-10)
 
