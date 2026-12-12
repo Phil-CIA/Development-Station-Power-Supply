@@ -11,6 +11,7 @@
 
 #if defined(FIRMWARE_BOARD_F405RG)
 #include "board_pins_f405rg.h"
+#include "f405_clock.h"
 #include "link_line.h"
 #include "runtime_budget.h"
 #else
@@ -583,9 +584,10 @@ void printCommandHelp() {
   logConsole("cmd core: HELP DIAG D9ON D9OFF CALSHOW CFGSHOW CALSET CFGSAVE CFGLOAD CFGRESET CFGERASE");
 #if defined(FIRMWARE_BOARD_F405RG)
   logConsole("cmd usb: BOOTLOG (replay setup() output missed during USB enumeration)");
+  logConsole("cmd usb: CLOCK (active PLL source)");
   logConsole("cmd usb: BUDGET (main-stack high-water and loop timing)");
   logConsole("cmd usb: C3 (UART4 link counters)");
-  logConsole("c3 link (UART4, read-only): CMD:PING ; CMD:ECHO <text> ; CMD:GET OUTPUT|STATE|ILIM CH1|CH2");
+  logConsole("c3 link (UART4, read-only): CMD:PING ; CMD:ECHO <text> ; CMD:GET CLOCK|OUTPUT|STATE|ILIM CH1|CH2");
 #endif
 #if STM32_ENABLE_BRINGUP_BENCH_COMMANDS
   logConsole("cmd bench: FTEST AHTNOW AHTRESET SRTEST D9FLASH HBON HBOFF Q1/2/3/4/5/9ON/OFF Q39ON/OFF Q612ON/OFF QSTATE QSEQ INAPROBE INANOW INARAILS INADIAG AWPROBE AWMODE AWHB AWP10ON AWP10OFF Q9DIAG FAULTDIAG INTDIAG");
@@ -1318,6 +1320,10 @@ void handleCommand(const String& cmd_in) {
     replayBootLog();
     return;
   }
+  if (cmd == "CLOCK") {
+    logConsole(f405_clock::readStatus().line);
+    return;
+  }
   if (cmd == "BUDGET") {
     logConsoleBudget();
     return;
@@ -1791,6 +1797,11 @@ void handleC3LinkLine(const char* raw) {
     text.trim();
     String payload = text.length() > 0 ? "ECHO " + text : String("ECHO");
     sendC3Reply("ACK:", payload.c_str());
+    return;
+  }
+  if (cmd == "GET CLOCK") {
+    const auto status = f405_clock::readStatus();
+    sendC3Reply(status.valid ? "ACK:" : "ERR:", status.line);
     return;
   }
 
@@ -3156,6 +3167,7 @@ void setup() {
   delay(150);
   logConsole("stm32-bluepill bringup: boot");
 #if defined(FIRMWARE_BOARD_F405RG)
+  logConsole(f405_clock::readStatus().line);
   logConsole("fault path: configured AW9523 INT");
 #else
   logConsole("fault path: AW9523 INT PB7");
