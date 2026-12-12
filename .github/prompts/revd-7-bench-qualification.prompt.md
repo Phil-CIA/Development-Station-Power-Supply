@@ -53,17 +53,55 @@ firmware is on `main`; it merged into `phil-cia-rev-d-f405-completion-plan`.
 6. Loader update-interruption testing is out of scope; it belongs to the UART4
    loader issue.
 
-## Reporting
+## Reporting (required: update the firmware plan and comment on #147)
 
-- For each check, add a row to the #147 section of
-  `docs/FIRMWARE_DEVELOPMENT_PLAN.md`. Include the board and image (commit or
-  flash SHA-256), setup and stimulus, expected and observed results, evidence
-  (console excerpt, operator reading, or trace file outside the repository),
-  and **Pass/Fail/Blocked/Deferred**. Replace the matching "Open check" row
-  rather than duplicating it.
-- After each work package, commit with the Copilot co-author trailer and push.
-- At the end, post one comment on #147 (`gh issue comment 147 --body-file ...`)
-  with a per-checkbox status table, links to the commits/PRs, and any decisions
-  needed from the owner. Do not tick issue checkboxes or close #147 unless every
-  item is Pass or explicitly deferred by the owner to a named follow-up issue.
-- Mark a PR description bench-tested only for the checks that actually ran.
+Report to both places below. Do not report only in chat.
+
+### 1. Update `docs/FIRMWARE_DEVELOPMENT_PLAN.md`
+
+In the `#### Rev-D F405/SuperMini qualification (#147, ...)` section, add a
+`##### Bench results` table under the "Open check" table with exactly these
+columns:
+
+```markdown
+| Check | Date | Board / image | Setup and stimulus | Expected | Observed | Evidence | Result |
+|---|---|---|---|---|---|---|---|
+| C3-only USB back-feed | 2026-12-13 | HAT Rev-D; image `<commit or flash SHA-256>` | HAT off main board; only C3 USB attached | `+5V_Boot` ≈ 0 V | `+5V_Boot` = <operator reading> V | Operator meter reading | Pass |
+```
+
+- One row per issue checkbox (split rows for reset, brownout and halt, and
+  for each channel state tested). `Result` is exactly one of **Pass**,
+  **Fail**, **Blocked** or **Deferred**; for Blocked/Deferred, name the
+  reason and any follow-up issue in `Observed`.
+- `Evidence` is a console excerpt, the operator's reported reading, or a
+  trace path outside the repository. Use only values the operator reported.
+- When a check has a result, remove its row from the "Open check" table, or
+  note there that it is now recorded below.
+- After each work package, commit only the relevant docs with the Copilot
+  co-author trailer, then push.
+
+### 2. Post one status comment on #147
+
+When all work packages are done or stopped, write the comment to a temporary
+file outside the repository and post it with
+`gh issue comment 147 --repo Phil-CIA/Development-Station-Power-Supply --body-file <file>`.
+Use this format:
+
+```markdown
+## Rev-D bench qualification status (<date>)
+
+Image: `<commit or flash SHA-256>` · Results: `docs/FIRMWARE_DEVELOPMENT_PLAN.md` (<commit link>)
+
+| Issue checkbox | Result | Key evidence |
+|---|---|---|
+| Reset / brownout; outputs safe on reset and ST-Link halt | Pass/Fail/Blocked/Deferred | one line |
+| ... one row per checkbox in the issue body ... | | |
+
+**Failures / stops:** <check, what happened, power cut? yes/no> or "None"
+**Decisions needed from owner:** <list> or "None"
+**Commits / PRs:** <links>
+```
+
+- Do not tick issue checkboxes or close #147 unless every item is Pass or
+  explicitly deferred by the owner to a named follow-up issue.
+- In a PR description, mark as bench-tested only the checks that actually ran.
