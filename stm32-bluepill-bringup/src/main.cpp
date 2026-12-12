@@ -11,16 +11,15 @@
 
 #if defined(FIRMWARE_BOARD_F405RG)
 #include "board_pins_f405rg.h"
+#include "runtime_budget.h"
 #else
 #include "board_pins_f103c8.h"
 #endif
 
-// F103 keeps one core-owned USART1 console; F405 retains its separate debug UART.
 #if defined(FIRMWARE_BOARD_F405RG)
-HardwareSerial SerialDbg(PIN_DEBUG_RX, PIN_DEBUG_TX);
-HardwareSerial& SerialConsole = SerialDbg;
+static auto& SerialConsole = Serial;  // Native USB CDC.
 #else
-HardwareSerial& SerialConsole = Serial1;
+static auto& SerialConsole = Serial1;
 #endif
 HardwareSerial SerialU3(PIN_UDI_RX, PIN_UDI_TX);
 #if defined(FIRMWARE_BOARD_F405RG)
@@ -97,7 +96,7 @@ static const uint8_t AHT20_CMD_MEASURE = 0xAC;
 static const uint8_t AHT20_STATUS_BUSY = 0x80;
 static const uint8_t AHT20_STATUS_CALIBRATED = 0x08;
 
-// W25Q128 commands (U11 external SPI flash)
+// W25Q128 commands (external SPI flash).
 static const uint8_t CMD_RDID = 0x9F;
 static const uint8_t CMD_RDSR1 = 0x05;
 static const uint8_t CMD_WREN = 0x06;
@@ -302,6 +301,40 @@ static char g_boot_log[4096] = {};
 static size_t g_boot_log_len = 0;
 static bool g_boot_log_capturing = true;
 static bool g_boot_log_truncated = false;
+static runtime_budget::LoopTiming g_loop_timing;
+static size_t g_painted_stack_words = 0;
+
+extern "C" {
+extern char _estack;
+extern char _Min_Stack_Size;
+}
+
+static size_t mainStackBudget() {
+  return reinterpret_cast<uintptr_t>(&_Min_Stack_Size);
+}
+
+static uintptr_t mainStackBottom() {
+  return reinterpret_cast<uintptr_t>(&_estack) - mainStackBudget();
+}
+
+__attribute__((noinline)) static void paintMainStack() {
+  const uintptr_t bottom = mainStackBottom();
+  const uintptr_t top = reinterpret_cast<uintptr_t>(&_estack);
+  // STM32duino's _sbrk keeps the heap below this window. Mask IRQs and make
+  // no calls between reading MSP and filling the memory below it.
+  const uint32_t primask = __get_PRIMASK();
+  __disable_irq();
+  const uintptr_t sp = __get_MSP();
+  if (bottom < sp && sp <= top) {
+    const size_t words = (sp - bottom) / sizeof(uint32_t);
+    volatile uint32_t* paint = reinterpret_cast<volatile uint32_t*>(bottom);
+    for (size_t i = 0; i < words; ++i) {
+      paint[i] = runtime_budget::kStackPaint;
+    }
+    g_painted_stack_words = words;
+  }
+  __set_PRIMASK(primask);
+}
 
 void bootLogAppend(const char* msg) {
   if (!g_boot_log_capturing) return;
@@ -321,9 +354,9 @@ void replayBootLog() {
   size_t start = 0;
   for (size_t i = 0; i < g_boot_log_len; ++i) {
     if (g_boot_log[i] == '\n') {
-      Serial.print("bootlog| ");
-      Serial.write(reinterpret_cast<const uint8_t*>(g_boot_log + start), i - start);
-      Serial.println();
+      SerialConsole.print("bootlog| ");
+      SerialConsole.write(reinterpret_cast<const uint8_t*>(g_boot_log + start), i - start);
+      SerialConsole.println();
       start = i + 1;
     }
   }
@@ -334,10 +367,35 @@ void replayBootLog() {
 void logConsole(const char* msg) {
 #if defined(FIRMWARE_BOARD_F405RG)
   bootLogAppend(msg);
-  Serial.println(msg);
 #endif
   SerialConsole.println(msg);
 }
+
+#if defined(FIRMWARE_BOARD_F405RG)
+static void logConsoleBudget() {
+  char msg[100];
+  if (g_painted_stack_words > 0) {
+    const size_t budget = mainStackBudget();
+    const size_t peak = runtime_budget::stackPeakBytes(
+        reinterpret_cast<const volatile uint32_t*>(mainStackBottom()), g_painted_stack_words, budget);
+    snprintf(msg, sizeof(msg), "budget: stack_peak%s%luB stack_budget=%luB",
+             peak == budget ? ">=" : "=",
+             static_cast<unsigned long>(peak), static_cast<unsigned long>(budget));
+    logConsole(msg);
+  } else {
+    logConsole("budget: stack unavailable (no main stack painted)");
+  }
+  if (g_loop_timing.samples > 0) {
+    snprintf(msg, sizeof(msg), "budget: loop_max_us=%lu loop_avg_us=%lu",
+             static_cast<unsigned long>(g_loop_timing.max_us),
+             static_cast<unsigned long>(g_loop_timing.averageUs()));
+    logConsole(msg);
+  } else {
+    logConsole("budget: loop timing unavailable (no completed loops)");
+  }
+}
+#endif
+
 void onAw9523Interrupt() {
   g_aw_int_pending = true;
 }
@@ -509,6 +567,7 @@ void printCommandHelp() {
   logConsole("cmd core: HELP DIAG D9ON D9OFF CALSHOW CFGSHOW CALSET CFGSAVE CFGLOAD CFGRESET CFGERASE");
 #if defined(FIRMWARE_BOARD_F405RG)
   logConsole("cmd usb: BOOTLOG (replay setup() output missed during USB enumeration)");
+  logConsole("cmd usb: BUDGET (main-stack high-water and loop timing)");
 #endif
 #if STM32_ENABLE_BRINGUP_BENCH_COMMANDS
   logConsole("cmd bench: FTEST AHTNOW AHTRESET SRTEST D9FLASH HBON HBOFF Q1/2/3/4/5/9ON/OFF Q39ON/OFF Q612ON/OFF QSTATE QSEQ INAPROBE INANOW INARAILS INADIAG AWPROBE AWMODE AWHB AWP10ON AWP10OFF Q9DIAG FAULTDIAG INTDIAG");
@@ -1231,6 +1290,10 @@ void handleCommand(const String& cmd_in) {
     replayBootLog();
     return;
   }
+  if (cmd == "BUDGET") {
+    logConsoleBudget();
+    return;
+  }
 #endif
 
   // Output commands use the same contract as the CrowPanel link (replies go to the console).
@@ -1651,12 +1714,6 @@ void handleCommand(const String& cmd_in) {
 }
 
 void pollCommands() {
-#if defined(FIRMWARE_BOARD_F405RG)
-  if (Serial.available()) {
-    const String cmd = Serial.readStringUntil('\n');
-    handleCommand(cmd);
-  }
-#endif
   if (SerialConsole.available()) {
     const String cmd = SerialConsole.readStringUntil('\n');
     handleCommand(cmd);
@@ -2938,6 +2995,9 @@ bool isFaultCriticalActive() {
 }
 
 void setup() {
+#if defined(FIRMWARE_BOARD_F405RG)
+  paintMainStack();
+#endif
   // Keep control outputs inactive as early as possible.
   if (PIN_ISET_5V >= 0) {
     pinMode(static_cast<uint8_t>(PIN_ISET_5V), OUTPUT);
@@ -2977,10 +3037,9 @@ void setup() {
   Wire.setSDA(I2C_SDA_PIN);
   Wire.begin();
 
+#if !defined(FIRMWARE_BOARD_F405RG)
   SerialConsole.setRx(PIN_DEBUG_RX);
   SerialConsole.setTx(PIN_DEBUG_TX);
-#if defined(FIRMWARE_BOARD_F405RG)
-  Serial.begin(115200);
 #endif
   SerialConsole.begin(115200);
   delay(150);
@@ -2998,11 +3057,9 @@ void setup() {
   // USART3 on PB10/PB11 for future HAT->CrowPanel link validation.
   SerialU3.begin(115200);
   SerialU3.println("stm32-bluepill usart3: ready");
-  SerialConsole.println("stm32-bluepill usart3: ready");
+  logConsole("stm32-bluepill usart3: ready");
 #if defined(FIRMWARE_BOARD_F405RG)
   SerialC3.begin(115200);
-  SerialC3.println("uart4 configured: 115200");
-  SerialDbg.println("uart4 configured: 115200");
 #endif
 
   printCommandHelp();
@@ -3046,6 +3103,9 @@ void setup() {
 }
 
 void loop() {
+#if defined(FIRMWARE_BOARD_F405RG)
+  const uint32_t loop_start_us = micros();
+#endif
   pollCommands();
   serviceAw9523FaultPath();
 
@@ -3169,4 +3229,7 @@ void loop() {
     refreshIncomingRailSample();
     logHealthSummary();
   }
+#if defined(FIRMWARE_BOARD_F405RG)
+  g_loop_timing.record(loop_start_us, micros());
+#endif
 }

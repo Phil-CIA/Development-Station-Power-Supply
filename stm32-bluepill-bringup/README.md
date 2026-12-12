@@ -2,18 +2,21 @@
 
 ## Targets
 
-- `bluepill_f103c8`: Rev-C STM32F103C8 Blue Pill bring-up target.
-- `f405rg`: build-only Rev-D STM32F405RG target using the frozen pin
-  allocation in `docs/HAT_REVD_PIN_AND_SUPPORT_CONTRACT.md`. The assembled
-  Rev-D hardware is now available, but this application has known pin-map
-  conflicts and has not been flashed or validated on it.
+- `f405rg`: active Rev-D STM32F405RG target using the as-built pin map in
+  `docs/HAT_REVD_PIN_AND_SUPPORT_CONTRACT.md`.
+- `bluepill_f103c8` and `bluepill_f103c8_bench`: legacy Rev-C STM32F103C8
+  Blue Pill reference builds.
 
 Board-specific GPIO and UART assignments are held in `src/board_pins_*.h`.
 The F103 assignments follow `docs/STM32_BLUEPILL_PIN_TABLE.md`; the F405
 assignments follow the Rev-D pin/support contract. The F405 environment
-enables USB CDC on OTG FS PA11/PA12 with PA9 VBUS sensing, USART1 debug on
-PB6/PB7, USART3 UDI on PB10/PB11, and UART4 for C3 on PC10/PC11. This build
-configuration is not evidence that those interfaces are routed or bench-tested.
+uses USB CDC on PA11/PA12 with PA9 VBUS sensing as its only console. USART3
+UDI remains on PB10/PB11. UART4 on PC10/PC11 initializes at 115200 without
+sending boot text to the C3; PB6/PB7/PD2 stay unconfigured.
+
+On the F405 USB console, `BOOTLOG` replays startup output missed during USB
+enumeration. `BUDGET` reports main-stack high-water and max/avg `loop()` time;
+see the [measurement limits](../docs/FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-flash-and-runtime-budgets-wp5).
 
 ## Rev-D isolated bench diagnostics
 
@@ -38,9 +41,9 @@ diagnostic's ACKs alone do not prove device identity or readings. See the
 [bench record](../docs/FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-initial-bench-record)
 for observations and open gates.
 
-## Rev-C F103 Blue Pill bring-up (First Flash)
+## Rev-C F103 Blue Pill bring-up (legacy reference)
 
-This project is the active bench-controller firmware baseline for STM32F103C8 (Blue Pill) on the current Rev-B HAT bring-up branch.
+This section records the historical STM32F103C8 (Blue Pill) bring-up baseline.
 
 ## Behavior
 
@@ -49,14 +52,13 @@ This project is the active bench-controller firmware baseline for STM32F103C8 (B
   - PA1 = ISET_MPU_3V3
   - PA2 = ISET_MPU_Channel_3
 - Blinks PC13 status LED every 1 second.
-- Uses USART1 (`Serial1`) for the F103 console; the F405 target also retains its USB CDC console.
+- Uses USART1 (`Serial1`) for the F103 console.
 - Emits extended binary telemetry on USART3 via `HardwareSerial SerialU3(PB11, PB10)` at 115200.
 
-## Current role in this repo
+## Historical role
 
-- This is the controller-of-record for current bench bring-up and worksheet command checks.
-- The active command shell lives in `src/main.cpp`.
-- The root-repo ESP32-C6 HAT environments are not the active control path for the current Rev-B bypass worksheet.
+- The Blue Pill was the controller for Rev-B bypass worksheet command checks.
+- The shared command shell lives in `src/main.cpp`.
 
 ## Command shell
 
@@ -175,7 +177,7 @@ validates ELF load-segment placement in the F103 flash region, reports
 PlatformIO's flash metric separately, and runs the checker unit tests.
 The static RAM check enforces the F103's 20,480-byte `.data/.bss` capacity;
 it does not establish runtime stack/heap headroom.
-The F405 target retains its own USB/debug configuration and is not subject to
+The F405 target uses USB CDC and is not subject to
 the F103 image budgets.
 
 The profiles and limits are build-verified; the new profile binaries have not

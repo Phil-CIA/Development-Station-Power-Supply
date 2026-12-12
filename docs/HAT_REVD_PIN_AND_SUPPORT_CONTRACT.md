@@ -4,10 +4,10 @@
 [#126](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/126)
 supersede the interface allocation below. The current architecture is F405RG
 plus the actual Teyleten Robot SuperMini, native F405 USB CDC replacing CH340,
-and a custom F405 loader over UART4 PC10 TX to GPIO0 RX / PC11 RX from GPIO1
-TX. PB6/PB7/PD2 are spare links to C3 GPIO5/6/7; PC0/PC1 radio controls are
-not required now. Do not wire CH340 to PB6/PB7 or add a PC13 status LED based
-on the historical table. The as-built pin map below, extracted from the
+and a UART4 link for a future custom F405 loader (PC10 TX to GPIO0 RX /
+PC11 RX from GPIO1 TX). PB6/PB7/PD2 are spare links to C3 GPIO5/6/7;
+PC0/PC1 are unconnected. Do not wire CH340 to PB6/PB7 or add a PC13 status LED
+based on the historical table. The as-built pin map below, extracted from the
 preserved `My_Edits` netlist, is the current pin contract; the frozen table
 further down is historical.
 For limited initial hardware observations, see the
@@ -21,39 +21,36 @@ Extracted with KiCad CLI 10.0.6 from the committed
 connectivity; the refilled PCB DRC reports 0 unconnected items and 4
 value-only parity warnings (see the
 [Rev-D README](../hardware/kicad/dsp-regulator-hat-rev-d-full/README.md#my_edits-verification-record-2026-12-12-retrospective)).
-"Firmware" is `stm32-bluepill-bringup/src/board_pins_f405rg.h` at the same
-date.
+"Firmware" refers to `board_pins_f405rg.h` and `main.cpp` under
+`stm32-bluepill-bringup/src/`, including the #126 WP2 source changes.
 
 | F405 pin (LQFP64) | Net → endpoint | Firmware use | Status |
 |---|---|---|---|
 | PA5/PA6/PA7 (21–23) | SPI SCK/MISO/MOSI → U12 W25Q128 | SPI1 | Match |
 | PA8 (41) | `Memory_CS` → U12.1 | `PIN_FLASH_CS` | Match |
 | PA9 (42) | VBUS divider R4 4.7 kΩ / R6 10 kΩ | USB VBUS detect (`USBD_VBUS_DETECTION_ENABLE`) | Match |
-| PA11/PA12 (44/45) | `UD_-`/`UD_+` → D14 USBLC6 → J8 USB-C | USB CDC console | Match |
+| PA11/PA12 (44/45) | `UD_-`/`UD_+` → D14 USBLC6 → J8 USB-C | USB CDC, sole F405 console | Match; WP2 bench check pending |
 | PA13/PA14 (46/49) | SWDIO/SWCLK → J1, J2 | SWD | Match |
 | NRST (7), BOOT0 (60), PB2 (28) | NRST pull-up/cap/S1; BOOT0 and PB2 10 kΩ pull-downs | — | Match |
-| PH0/PH1 (5/6) | Y1 8 MHz + C5/C6 33 pF | Not used: core clock runs from HSI | **Gap** (firmware) |
+| PH0/PH1 (5/6) | Y1 8 MHz + C5/C6 33 pF | Not used: core clock runs from HSI | HSE switch deferred |
 | PB8/PB9 (61/62) | I2C → U13 AHT20, J10 hub, J18 regulator; 4.7 kΩ pull-ups | I2C1 | Match |
 | PB10/PB11 (29/30) | `DISP_UART_RX`/`DISP_UART_TX` via R79/R77 33 Ω → CrowPanel UDI | USART3 | Match |
 | PB12 (33) | `Status_LED` → D12 WS2812B DIN | `PIN_STATUS_LED` | Match |
 | PB14 (35) | `AW9523_INT` → J18.4 | `PIN_AW9523_INT` | Match (bench-verified) |
 | PB5 (57) | `Fan PWM` → R63 → Q9 gate | Not defined | Unused by firmware (pin floats; R64 holds fan OFF) |
 | PB13 (34) | `Fan_Tach` ← J7.3, 10 kΩ pull-up | Not defined | Unused by firmware |
-| PC10 (51) | `TXD_ESP` → U2 GPIO0 (C3 RX) | UART4 TX (`SerialC3`) | Match; reserved for the custom loader |
-| PC11 (52) | `RXD_ESP` ← U2 GPIO1 (C3 TX) | UART4 RX | Match; reserved for the custom loader |
-| PB6 (58) | `C3_F405_SPARE1` ↔ U2 GPIO5 | **USART1 debug TX** | **Conflict**: must stay unconfigured spare |
-| PB7 (59) | `C3_F405_SPARE2` ↔ U2 GPIO6 | **USART1 debug RX** | **Conflict**: must stay unconfigured spare |
-| PD2 (54) | `C3_F405_SPARE3` ↔ U2 GPIO7 | Not used | Match (spare) |
-| PC0/PC1 (8/9) | Unconnected | Defined as `PIN_C3_EN_N`/`PIN_C3_BOOT_N` (not driven) | Stale definitions |
+| PC10 (51) | `TXD_ESP` → U2 GPIO0 (C3 RX) | UART4 TX (`SerialC3`), 115200, no boot text | Match; custom loader deferred |
+| PC11 (52) | `RXD_ESP` ← U2 GPIO1 (C3 TX) | UART4 RX, 115200 | Match; custom loader deferred |
+| PB6 (58) | `C3_F405_SPARE1` ↔ U2 GPIO5 | Unconfigured (reset/Hi-Z) | Match (spare); USART1 console removed |
+| PB7 (59) | `C3_F405_SPARE2` ↔ U2 GPIO6 | Unconfigured (reset/Hi-Z) | Match (spare); USART1 console removed |
+| PD2 (54) | `C3_F405_SPARE3` ↔ U2 GPIO7 | Unconfigured (reset/Hi-Z) | Match (spare) |
+| PC0/PC1 (8/9) | Unconnected | Not defined or configured | Match |
 | PA15, PB3, PB4, PA10, PC12–PC15 | J19 2×5 1.27 mm expansion header (with +3.3 V and GND) | Not used | Spare |
 | PA0–PA4, PB0, PB1, PB15, PC2–PC9 | Unconnected | Not used (`-1` where defined) | Match |
 
 C3 (U2) other connections: 5V pin on `+5V_Boot`, GND; its 3.3V pin and
 GPIO2/3/4/8/9/10/20/21 are unconnected. The F405 cannot reset the C3 or
 force its download mode.
-
-The PB6/PB7 conflict and stale PC0/PC1 definitions are firmware work under
-#126 (retire the USART1 console; USB CDC is the only F405 console).
 
 ## Historical support contract and evidence
 
