@@ -39,8 +39,8 @@ value-only parity warnings (see the
 | PB14 (35) | `AW9523_INT` → J18.4 | `PIN_AW9523_INT` | Match (bench-verified) |
 | PB5 (57) | `Fan PWM` → R63 → Q9 gate | Not defined | Unused by firmware (pin floats; R64 holds fan OFF) |
 | PB13 (34) | `Fan_Tach` ← J7.3, 10 kΩ pull-up | Not defined | Unused by firmware |
-| PC10 (51) | `TXD_ESP` → U2 GPIO0 (C3 RX) | UART4 TX (`SerialC3`), 115200, no boot text | Match; custom loader deferred |
-| PC11 (52) | `RXD_ESP` ← U2 GPIO1 (C3 TX) | UART4 RX, 115200 | Match; custom loader deferred |
+| PC10 (51) | `TXD_ESP` → U2 GPIO0 (C3 RX) | UART4 TX (`SerialC3`), 115200 8N1, no boot text; replies on the read-only C3 `CMD:` link (#148) | Match; custom loader deferred |
+| PC11 (52) | `RXD_ESP` ← U2 GPIO1 (C3 TX) | UART4 RX, 115200 8N1; read-only `CMD:` link (PING/ECHO/GET; writes → `ERR:READONLY`) | Match; custom loader deferred |
 | PB6 (58) | `C3_F405_SPARE1` ↔ U2 GPIO5 | Unconfigured (reset/Hi-Z) | Match (spare); USART1 console removed |
 | PB7 (59) | `C3_F405_SPARE2` ↔ U2 GPIO6 | Unconfigured (reset/Hi-Z) | Match (spare); USART1 console removed |
 | PD2 (54) | `C3_F405_SPARE3` ↔ U2 GPIO7 | Unconfigured (reset/Hi-Z) | Match (spare) |
