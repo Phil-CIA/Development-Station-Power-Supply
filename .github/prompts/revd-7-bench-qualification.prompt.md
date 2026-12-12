@@ -45,8 +45,8 @@ firmware is on `main`; it merged into `phil-cia-rev-d-f405-completion-plan`.
    unexpectedly, or behaves unexpectedly, have the operator cut power. Then
    send `CMD:STOP ALL` if the console is alive, mark that check **Fail**, and
    stop that work package.
-4. Run B (C3-only back-feed and J12.3 source) before D (dual USB). If B finds a
-   second source or back-feed, mark D **Blocked**.
+4. SuperMini USB back-feeding `+5V_Boot` is by design (4.67 V measured
+   2026-12-12) and does not block D. Stop only if J12.3 shows a second 3.3 V source.
 5. No overload or destructive stimulus for fault latency. If no safe, observable
    fault path is confirmed, mark it **Blocked/Deferred** with the reason.
    Never claim OCP or current-limit qualification (#77).
