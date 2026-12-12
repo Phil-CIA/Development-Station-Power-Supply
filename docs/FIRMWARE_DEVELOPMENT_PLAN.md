@@ -205,6 +205,10 @@ replaying an earlier boot establishes output voltage or reset/halt safety.
 | Fan PWM/tach | PB5/PB13 are routed but the installed firmware does not exercise them. Active PWM and tach checks need a fan-capable test image. |
 | Fault latency | Only measure a confirmed fault path supported by the fitted hardware; record the stimulus and response at the bench. Neither shared fault status nor an output change qualifies OCP or current-limit regulation ([#77](https://github.com/Phil-CIA/Development-Station-Power-Supply/issues/77)). |
 
+Run these operator-assisted checks with the VS Code agent prompt
+`.github/prompts/revd-7-bench-qualification.prompt.md`, which applies the
+work plan attached to #147.
+
 Loader update-interruption tests are outside #147. PR #146 merged into the
 completion-plan branch, not `main`; do not assume a fresh `main` build
 reproduces the installed image.
