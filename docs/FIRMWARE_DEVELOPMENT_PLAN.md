@@ -79,10 +79,10 @@ and Rev-E findings go to #95. No gate is upgraded by this ledger alone.
 | 1 | Preserve source; reconcile docs | Done (this round) | C: My_Edits `.kicad_sch/.kicad_pro/.kicad_pcb` committed (#130); git blobs match the recorded SHA-256. Rev-D README now leads with My_Edits as authority; pin contract carries the as-built map. |
 | 2 | SuperMini symbol → footprint → PCB, mechanical | Geometry done; caveats open | C: footprint committed and used by U2 in the PCB. O: footprint complete, PCB ordered, board assembled and matches the PCB. Open (bench issue): hole fit, USB/body envelope, height, antenna clearance; C3 never powered/operated on record. |
 | 3 | Electrical qualification | Desk review done; bench items open | C: [desk review](../hardware/kicad/dsp-regulator-hat-rev-d-full/README.md#electrical-desk-review-from-the-my_edits-netlist) (crystal/load, VCAP, decoupling, reset/boot, USB-C Rd/ESD/VBUS isolation, PA9 divider, C3 signals). B: `+3.3V Boot` 3.28 V; USB CDC enumerates; WS2812B works without a level shifter (no margin proof). Open: firmware runs from HSI, not the fitted HSE; C3 USB back-feed of `+5V_Boot`; U15 vs J12.3 shared 3.3 V rail; fitted R1/R2 values. |
-| 4 | Pin ownership ↔ firmware | Source aligned (WP2); bench check pending | C: [as-built pin map](HAT_REVD_PIN_AND_SUPPORT_CONTRACT.md#as-built-my_edits-pin-map-2026-12-12); F405 console is USB CDC only, PB6/PB7/PD2 remain unconfigured, PC0/PC1 definitions removed, and UART4 initializes without sending boot text. Prior B: AW CH1 = P0.1, CH2 = P0.3; INT on PB14. Recheck USB CDC, `BOOTLOG`, and `CMD:GET OUTPUT` on this image. |
+| 4 | Pin ownership ↔ firmware | WP2 source aligned; boot/console smoke test passed | C: [as-built pin map](HAT_REVD_PIN_AND_SUPPORT_CONTRACT.md#as-built-my_edits-pin-map-2026-12-12); F405 console is USB CDC only, PB6/PB7/PD2 remain unconfigured, PC0/PC1 definitions removed, and UART4 initializes without sending boot text. B (2026-12-12): flashed by ST-Link (`Verified OK`); USB CDC enumerated; non-truncated `BOOTLOG` includes AW INT HIGH and `output: boot CH1=OFF CH2=OFF`; `CMD:GET OUTPUT` read back both channels OFF. No rails were switched or voltage-tested; see the smoke-test record below. |
 | 5 | Custom UART4 loader + recovery | Deferred (new issue) | B: ST-Link program/verify works. No loader design or code. |
 | 6 | C3 comms/network | Deferred (new issue) | No C3 firmware in the repository; F405 only opens UART4 at 115200. |
-| 7 | Memory/runtime budgets | Implemented (WP5); bench values pending | C: `pio run -e f405rg` reports 70,236 B of 1 MiB flash and 10,292 B of 128 KiB static RAM. See the [proposed internal flash map and runtime diagnostic](#rev-d-f405-flash-and-runtime-budgets-wp5). The map does not change the deployed layout. Capture USB `BUDGET` stack and loop timing values on the board. |
+| 7 | Memory/runtime budgets | WP5 exercised; main-stack measurement saturates | C: `pio run -e f405rg` reports 70,236 B of 1 MiB flash and 10,292 B of 128 KiB static RAM. B (2026-12-12): `BUDGET` reports `stack_peak>=1024B stack_budget=1024B` and `loop_max_us=95469 loop_avg_us=2`. Stack scan hits the 1 KiB window floor, so actual peak and headroom are undetermined; extend or otherwise resolve the measurement before claiming a margin. The proposed flash map does not change the deployed layout. See the [WP5 measurement record](#rev-d-f405-wp2wp5-board-smoke-test-2026-12-12). |
 | 8 | Layout / DRC / connectivity | Done (retrospective) | C: KiCad 10.0.6 ERC 4 errors (unflagged unused pins) / 8 warnings; refilled DRC 0 unconnected, 16 violations (0.15 mm neck-downs, J8 hole clearance) and 4 value-only parity warnings. Run after ordering; findings feed #95. |
 | 9 | Bench validation | Partial; rest deferred (new issue) | B: boot OFF readback, CH1/CH2 switching no-load and 10 Ω, calibrated current within 1 %, CrowPanel control accepted. Deferred: reset/brownout, safe outputs on reset/halt, USB + C3 coexistence, persistence across power cycles, loader update interruption, fault latency (needs #77 hardware). |
 | 10 | Indicator policy | Parked | Tracked in #125. |
@@ -92,6 +92,25 @@ Superseded checklist notes: the UART4 routing (`PC10 → GPIO0`,
 (rows 4 and 8). Pad-level polarity on the physical board, clean USB restart,
 invalid-image ST-Link recovery and the loader protocol remain board work in
 the deferred issues.
+
+#### Rev-D F405 WP2/WP5 board smoke test (2026-12-12)
+
+Before programming, backed up the complete 1 MiB internal flash to a local
+file outside the repository. ST-Link identified the target as STM32F405xx
+(device ID `0x413`, 1 MiB flash); `pio run -e f405rg -t upload` completed and
+reported `Verified OK`. The new image enumerated as USB CDC `0483:5740`.
+`BOOTLOG` was complete and included `aw95xx boot: int_en p0=0x3F p1=0xFF OK
+INT=HIGH` and `output: boot CH1=OFF CH2=OFF`. `CMD:GET OUTPUT` returned
+`ACK:OUTPUT CH1=OFF CH2=OFF` on two read-only checks, and `HELP` listed
+`BUDGET`.
+
+`BUDGET` reported `stack_peak>=1024B stack_budget=1024B` and
+`loop_max_us=95469 loop_avg_us=2`. The stack scan is saturated at its 1 KiB
+floor: this does not establish exact stack use or safe headroom. The loop
+maximum includes blocking work and cannot by itself identify its cause. Both
+outputs were confirmed OFF; no channel was switched, no output voltage or
+load was measured, and the smoke test is not rail or protection qualification.
+The map below remains a proposal only.
 
 ### Rev-D F405 flash and runtime budgets (WP5)
 

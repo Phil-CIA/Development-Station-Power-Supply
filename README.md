@@ -97,11 +97,14 @@ Current power-hardware status:
 **F405 firmware status (updated 2026-12-12):** startup/pin alignment (#135),
 per-channel output controls (#141), calibrated telemetry (Part F), and the
 CrowPanel control/dashboard acceptance (#142) are recorded in the firmware
-plan. PR #143 keeps unsupported CV status bits clear. Remaining Rev-D
-implementation and release gates are tracked under #126. The F405 is the only
-active controller target; the F103 profiles are legacy references. Build and
-operator acceptance evidence do not establish current-limit regulation,
-protection qualification, or full electrical/fabrication readiness.
+plan. The WP2 pin/USB boot smoke test passed on the updated F405 image;
+`BUDGET` reports loop timing, but its stack scan saturates at the 1 KiB
+measurement floor and cannot establish stack headroom. See the WP2/WP5 board
+smoke-test record and remaining Rev-D gates in the firmware plan. PR #143
+keeps unsupported CV status bits clear. The F405 is the only active controller
+target; the F103 profiles are legacy references. Build and smoke-test results
+do not establish current-limit regulation, protection qualification, or full
+electrical/fabrication readiness.
 
 ## Hardware scope in this repo
 
