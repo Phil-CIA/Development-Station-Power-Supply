@@ -50,7 +50,7 @@ items move to the follow-on Rev-D bench qualification issue.
 
 | Item | As designed | Finding |
 |---|---|---|
-| HSE crystal | Y1 X49SM8MSD2SC 8 MHz, C<sub>L</sub> 20 pF; C5/C6 33 pF C0G | 33 pF ∥ 33 pF + ~3–5 pF stray ≈ 20–21.5 pF: matches. `f405rg` uses HSE for the SYSCLK and USB PLL, falling back to HSI if HSE startup times out. HSI (±1 %) does not meet the USB FS ±0.25 % timing requirement. Cold starts and forced fallback await bench verification (#152). |
+| HSE crystal | Y1 X49SM8MSD2SC 8 MHz, C<sub>L</sub> 20 pF; C5/C6 33 pF C0G | 33 pF ∥ 33 pF + ~3–5 pF stray ≈ 20–21.5 pF: matches. `f405rg` uses HSE for the SYSCLK and USB PLL, falling back to HSI if HSE startup times out. HSI (±1 %) does not meet the USB FS ±0.25 % timing requirement. Five initial HSE starts and forced fallback passed; a subsequent recovery reported CH1 ON (~5 V) and no F405 native USB/boot log. Recovery remains unverified pending investigation (#152). |
 | VCAP | C2, C3 2.2 µF 0805 | Matches the F405 2 × 2.2 µF requirement. |
 | VDD / VDDA decoupling | 100 µF + 4.7 µF + 100 nF per VDD; VDDA via R5 0 Ω with 1 µF + 100 nF | Adequate. |
 | Reset / boot | NRST 10 kΩ pull-up, 100 nF, S1; BOOT0 and PB2 10 kΩ pull-downs; SWD on J1 (10-pin 2.54) and J2 (10-pin 1.27) | Adequate for ST-Link recovery; invalid-image recovery is a bench item. |

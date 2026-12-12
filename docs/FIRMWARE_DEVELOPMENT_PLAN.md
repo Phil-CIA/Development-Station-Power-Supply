@@ -78,7 +78,7 @@ and Rev-E findings go to #95. No gate is upgraded by this ledger alone.
 |---|---|---|---|
 | 1 | Preserve source; reconcile docs | Done (this round) | C: My_Edits `.kicad_sch/.kicad_pro/.kicad_pcb` committed (#130); git blobs match the recorded SHA-256. Rev-D README now leads with My_Edits as authority; pin contract carries the as-built map. |
 | 2 | SuperMini symbol → footprint → PCB, mechanical | Done (#147) | C: footprint committed and used by U2 in the PCB. O: footprint complete, PCB ordered, board assembled and matches the PCB. B (#147, 2026-12-12): operator reports hole fit, envelope, height and antenna clearance OK; C3 operated over its USB and UART4 only (gate 6), no radio use on record. |
-| 3 | Electrical qualification | Desk review and #147 bench done; HSE bench pending | C: [desk review](../hardware/kicad/dsp-regulator-hat-rev-d-full/README.md#electrical-desk-review-from-the-my_edits-netlist) (crystal/load, VCAP, decoupling, reset/boot, USB-C Rd/ESD/VBUS isolation, PA9 divider, C3 signals). B: `+3.3V Boot` 3.28 V; USB CDC enumerates; WS2812B works without a level shifter (no margin proof). B (#147): C3 USB back-feeds `+5V_Boot` (4.67 V, by design); main board J7.3 reads 0 V, so U15 is the sole `+3.3V Boot` source; R1/R2 fitted 470 Ω/150 Ω. Open: [HSE cold starts and HSI fallback](#rev-d-f405-usb-clock-bench-check-152) (#152). |
+| 3 | Electrical qualification | Desk review and #147 bench done; #152 recovery gate blocked | C: [desk review](../hardware/kicad/dsp-regulator-hat-rev-d-full/README.md#electrical-desk-review-from-the-my_edits-netlist) (crystal/load, VCAP, decoupling, reset/boot, USB-C Rd/ESD/VBUS isolation, PA9 divider, C3 signals). B: `+3.3V Boot` 3.28 V; USB CDC enumerates; WS2812B works without a level shifter (no margin proof). B (#147): C3 USB back-feeds `+5V_Boot` (4.67 V, by design); main board J7.3 reads 0 V, so U15 is the sole `+3.3V Boot` source; R1/R2 fitted 470 Ω/150 Ω. Open: [HSE cold starts and HSI fallback](#rev-d-f405-usb-clock-bench-check-152) (#152), with recovery anomaly recorded below. |
 | 4 | Pin ownership ↔ firmware | WP2 source aligned; boot/console smoke test passed | C: [as-built pin map](HAT_REVD_PIN_AND_SUPPORT_CONTRACT.md#as-built-my_edits-pin-map-2026-12-12); F405 console is USB CDC only, PB6/PB7/PD2 remain unconfigured, PC0/PC1 definitions removed, and UART4 initializes without sending boot text. B (2026-12-12): flashed by ST-Link (`Verified OK`); USB CDC enumerated; non-truncated `BOOTLOG` includes AW INT HIGH and `output: boot CH1=OFF CH2=OFF`; `CMD:GET OUTPUT` read back both channels OFF. No rails were switched or voltage-tested; see the smoke-test record below. |
 | 5 | Custom UART4 loader + recovery | Deferred (new issue) | B: ST-Link program/verify works. No loader design or code. |
 | 6 | C3 comms/network | Link done (#148); network deferred | C: `esp32c3-supermini-bridge/` (env `esp32c3`, CI-built): USB CDC ↔ UART4 bridge, `C3:PING`/`C3:INFO` local stub. F405 serves a read-only UART4 `CMD:` link (`PING`, `ECHO`, `GET OUTPUT/STATE/ILIM`; writes → `ERR:READONLY`); console `C3` counters; f405rg UART buffers 256 B. B (2026-12-12): F405 flash backed up, then flashed by ST-Link (`Verified OK`); C3 (MAC `e8:3d:c1:83:58:34`) flashed over its USB. `scripts/c3_link_check.py` passed all PC → C3 → F405 checks and a 30 s burst (2,776/2,776 echoes, 0 overflows). Loop timing read over SWD: average 2.54 µs idle vs 2.57 µs during the burst; `loop_max_us` stayed 95,456 (AHT20 refresh). Reflashing the C3 while the F405 ran did not reset the F405 (link counters continuous, no junk lines); outputs read back OFF throughout. Open: network role (#82), raw UART4 loader transport (gate 5). |
@@ -225,10 +225,26 @@ completion-plan branch, whose content landed on `main` with the #145 squash
 
 #### Rev-D F405 USB clock bench check (#152)
 
-**Pending on hardware.** `f405rg` now attempts the fitted 8 MHz HSE crystal
-before configuring the PLL (168 MHz SYSCLK and 48 MHz USB). On HSE timeout,
-it uses HSI with the same nominal frequencies. HSI keeps the controller
-running but is not a qualified USB full-speed timing reference.
+**Bench status: incomplete; recovery gate blocked.** `f405rg` attempts the
+fitted 8 MHz HSE crystal before configuring the PLL (168 MHz SYSCLK and 48 MHz
+USB). On HSE timeout, it uses HSI with the same nominal frequencies. HSI keeps
+the controller running but is not a qualified USB full-speed timing reference.
+
+Bench evidence to date:
+
+- Five initial HSE cold starts passed: native F405 USB CDC enumerated, `CLOCK`
+  reported HSE, complete boot logs showed boot outputs OFF, and `GET OUTPUT`
+  reported both channels OFF.
+- Forced HSE timeout passed: SWD cleared `HSEON` and confirmed `HSERDY` clear;
+  the resumed firmware reported HSI with `HSE_TIMEOUT` over SuperMini UART4,
+  with both outputs reported OFF.
+- On the subsequent recovery power-up, SuperMini UART4 reported HSE but
+  `GET OUTPUT` reported CH1 ON / CH2 OFF. The operator measured about 5 V at
+  CH1. Only SuperMini USB was connected; F405 native USB did not enumerate, so
+  no recovery `BOOTLOG` was captured. This does not establish whether the
+  anomaly came from startup, a retained/other power path, or another cause.
+  The operator then disconnected all sources and confirmed CH1 at 0 V. Keep
+  the board unpowered pending investigation; do not treat recovery as passed.
 
 1. Record the board and exact firmware revision. Confirm both outputs are
    OFF, disconnect loads, preserve the existing image for ST-Link recovery,
