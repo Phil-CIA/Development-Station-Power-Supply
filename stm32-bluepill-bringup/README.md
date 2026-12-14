@@ -50,6 +50,22 @@ diagnostic's ACKs alone do not prove device identity or readings. See the
 [bench record](../docs/FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-initial-bench-record)
 for observations and open gates.
 
+## F405 output indicators
+
+The main `f405rg` application assigns D12 to CH1 and D13 to CH2 on the PB12
+WS2812B chain. Green means the channel command was confirmed ON, blue means
+confirmed OFF, amber means the channel or AW9523 fault sample is unknown, and
+red means the sampled shared fault input is active. Red has precedence.
+Brightness is limited to 16/255 and updates occur only when a color changes.
+These colors report command/write-readback state, not measured output voltage;
+the AW9523 fault input is polled each second and becomes unknown after 1500 ms
+without a successful sample. Reset, bootloader, or an MCU halt cannot be
+annunciated by firmware. Regulator-board D15 (AW9523 P1.0/D9) flashes for
+80 ms after each successful one-second AW9523 sample; it confirms recent
+regulator I2C communication only. F405 manual `D9ON`/`D9OFF` commands are
+disabled. The SuperMini onboard LED remains unchanged, and neither indicator
+policy has been bench-accepted.
+
 ## Rev-C F103 Blue Pill bring-up (legacy reference)
 
 This section records the historical STM32F103C8 (Blue Pill) bring-up baseline.

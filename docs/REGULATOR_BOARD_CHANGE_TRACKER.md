@@ -374,6 +374,10 @@ Proposal: Add a small LED (or RGB LED) on one of the buck converter outputs (lik
 
 **Next Step:** Decision on feature desirability; if yes, choose LED type and mounting location; add firmware output pin for LED drive; update schematic and BOM.
 
+**Scope note:** Issue #125 uses existing indicators only and does not approve
+additional regulator LED hardware. Keep this proposal separate and under
+consideration; no new LED or output pin is included in the #125 firmware work.
+
 ---
 
 ### RB-009 — TS5A3157-DCKR Footprint Error
@@ -557,6 +561,16 @@ communication indicator LED; `D9ON`/`D9OFF` and `cfg d9=...` are not CH1
 rail-control or output-state evidence. The firmware README maps `Q2ON` /
 `Q2OFF` to the AW9523 P0.1 Q2/Q8 CH1 +5V HIGH path; these commands are
 available only in the full-bench profile.
+The current F405 policy for this existing indicator is tracked under #125:
+D15/D9 pulses for 80 ms after a successful once-per-second AW9523 sample,
+solely to indicate recent regulator I2C communication. This does not add
+hardware or report rail/output state. On 2026-12-14, the F405 was flashed and
+ST-Link verified after a full 1 MiB internal-flash backup. Boot/readback showed
+outputs OFF (`p0=0x00`, `c0=0xC0`) and the AW9523 sample succeeded; the operator
+visually observed D15 flash briefly about once per second. No output rails were
+switched. D15 is the regulator AW9523 communication heartbeat, not a Wi-Fi
+indicator. Only the SuperMini onboard Wi-Fi LED indications remain untested;
+#125 acceptance is pending that check.
 `INAPROBE` (entered twice), `INANOW`, `INARAILS`, and `INADIAG` each returned
 `cmd: unsupported in compact profile`; these commands are omitted from the
 compact profile by design, so this is not evidence of an INA communication
