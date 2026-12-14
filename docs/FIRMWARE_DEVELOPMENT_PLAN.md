@@ -37,6 +37,23 @@ Per-channel output contract as implemented (bench steps in
   readback; failures report `UNKNOWN`, never `OFF`; boot is always OFF.
 - `OUTPUT` no longer drives or persists D9 (heartbeat indicator only).
 
+### Issue #125 — existing HAT LED policy (implementation in progress)
+
+- F405 PB12 drives D12 (CH1) and D13 (CH2) in the ordered Rev-D WS2812B chain.
+- Each pixel shows the last confirmed channel command state: green ON, blue
+  OFF, amber when the channel or AW9523 fault sample is unknown, and red when
+  the sampled shared fault input is active (fault takes precedence).
+- Brightness is capped at 16/255. Pixels are transmitted only after a color
+  change; no pattern delay or repeated animation is used.
+- Colors describe command/write-readback state, not measured terminal voltage
+  or a guarantee that the output is fault-free. The AW9523 fault input is
+  sampled on interrupt and polled once per second; a sample older than 1500 ms
+  is unknown/amber. A silent/stuck fault path beyond that observation model and
+  MCU halt cannot be detected by these pixels. The firmware cannot update them
+  in reset or bootloader mode.
+- D9/P1.0, passive rail-presence LEDs, Wi-Fi behavior, and the unverified
+  SuperMini GPIO8 LED path are unchanged. No board-level LED test has been run.
+
 ### Historical priority record (2026-12-08; superseded)
 
 The user reports the assembled Rev-D F405/SuperMini HAT matches the `My_Edits`
@@ -85,7 +102,7 @@ and Rev-E findings go to #95. No gate is upgraded by this ledger alone.
 | 7 | Memory/runtime budgets | WP5 done; stack and loop measured on board | C: `pio run -e f405rg` reports 70,308 B of 1 MiB flash and 10,300 B of 128 KiB static RAM. B (2026-12-12): `BUDGET` reports `stack_peak=1360B stack_budget=119744B stack_headroom=118384B`; `loop_max_us` was 10,297 before the first 60 s summary and 94,466 after it, with `loop_avg_us=2`. The roughly 95 ms maximum comes from the 60 s AHT20 refresh (fixed 80 ms conversion wait), not from a control-loop stall. Peak stack exceeds the linker's 1 KiB `_Min_Stack_Size` reservation; see the [WP5 measurement record](#rev-d-f405-wp2wp5-board-smoke-test-2026-12-12). The proposed flash map does not change the deployed layout. |
 | 8 | Layout / DRC / connectivity | Done (retrospective) | C: KiCad 10.0.6 ERC 4 errors (unflagged unused pins) / 8 warnings; refilled DRC 0 unconnected, 16 violations (0.15 mm neck-downs, J8 hole clearance) and 4 value-only parity warnings. Run after ordering; findings feed #95. |
 | 9 | Bench validation | Partial; rest deferred (new issue) | B: boot OFF readback, CH1/CH2 switching no-load and 10 Ω, calibrated current within 1 %, CrowPanel control accepted. B (#147): persistence across a cold power cycle, F405 + C3 dual USB, boot-OFF after reset. Found: outputs hold their last state while the F405 is held in reset or halted (#153). Deferred: brownout and halt tests (#153), loader update interruption (UART4 loader issue), fault latency (#77/#95). |
-| 10 | Indicator policy | Parked | Tracked in #125. |
+| 10 | Indicator policy | Firmware implementation in progress; board acceptance open | Tracked in #125; F405 D12/D13 source policy is implemented on this branch. |
 
 Superseded checklist notes: the UART4 routing (`PC10 → GPIO0`,
 `PC11 ← GPIO1`) and the fresh ERC/DRC/netlist are now confirmed from source

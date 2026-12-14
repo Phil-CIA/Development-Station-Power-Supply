@@ -374,6 +374,10 @@ Proposal: Add a small LED (or RGB LED) on one of the buck converter outputs (lik
 
 **Next Step:** Decision on feature desirability; if yes, choose LED type and mounting location; add firmware output pin for LED drive; update schematic and BOM.
 
+**Scope note:** Issue #125 uses existing indicators only and does not approve
+additional regulator LED hardware. Keep this proposal separate and under
+consideration; no new LED or output pin is included in the #125 firmware work.
+
 ---
 
 ### RB-009 — TS5A3157-DCKR Footprint Error

@@ -35,7 +35,7 @@ value-only parity warnings (see the
 | PH0/PH1 (5/6) | Y1 8 MHz + C5/C6 33 pF | HSE crystal feeds the SYSCLK and USB PLL; HSI on startup timeout | Five initial HSE starts, forced HSI fallback, and a controlled F405-native-USB HSE recovery passed. Earlier recovery reported CH1 ON (~5 V) over SuperMini USB; anomaly was not reproduced and cause is unknown. Final shutdown check is unverified (#152) |
 | PB8/PB9 (61/62) | I2C → U13 AHT20, J10 hub, J18 regulator; 4.7 kΩ pull-ups | I2C1 | Match |
 | PB10/PB11 (29/30) | `DISP_UART_RX`/`DISP_UART_TX` via R79/R77 33 Ω → CrowPanel UDI | USART3 | Match |
-| PB12 (33) | `Status_LED` → D12 WS2812B DIN | `PIN_STATUS_LED` | Match |
+| PB12 (33) | `Status_LED` → D12 WS2812B DIN | `PIN_STATUS_LED`; D12=CH1, D13=CH2 output-state pixels (#125) | Match |
 | PB14 (35) | `AW9523_INT` → J18.4 | `PIN_AW9523_INT` | Match (bench-verified) |
 | PB5 (57) | `Fan PWM` → R63 → Q9 gate | Not defined | Unused by firmware (pin floats; R64 holds fan OFF) |
 | PB13 (34) | `Fan_Tach` ← J7.3, 10 kΩ pull-up | Not defined | Unused by firmware |
@@ -51,6 +51,12 @@ value-only parity warnings (see the
 C3 (U2) other connections: 5V pin on `+5V_Boot`, GND; its 3.3V pin and
 GPIO2/3/4/8/9/10/20/21 are unconnected. The F405 cannot reset the C3 or
 force its download mode.
+
+The F405 LED policy uses the two HAT pixels for the last confirmed CH1/CH2
+command state, not terminal-voltage measurement. See the #125 entry in the
+[firmware plan](FIRMWARE_DEVELOPMENT_PLAN.md#issue-125--existing-hat-led-policy-implementation-in-progress)
+for color precedence and limitations. The SuperMini's onboard LED path remains
+unverified and is not driven by this firmware.
 
 ## Historical support contract and evidence
 

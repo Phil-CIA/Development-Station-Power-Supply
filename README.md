@@ -44,10 +44,15 @@ the Rev-D PCB has been ordered and the SuperMini footprint is complete; those
 reports do not close the other #126 gates. Select any bench work separately;
 this roadmap update does not request or imply new physical tests.
 
+**In progress — existing LED annunciation (#125):** the F405 firmware now
+assigns the two HAT RGB pixels to the confirmed CH1/CH2 command states. This
+does not add hardware or claim measured terminal voltage; board acceptance and
+the unresolved SuperMini LED path remain open.
+
 **Parked** (label `parked`): fan control (#31–#36), startup self-tests
 (#37–#40), WiFi clock (#82), next hardware revision (#95), spare-ADC rails
-(#122), LED policy (#125). VSET/MODE (#73) is not part of the fixed-rail plan
-unless explicitly re-scoped.
+(#122). VSET/MODE (#73) is not part of the fixed-rail plan unless explicitly
+re-scoped.
 
 ## Historical restart context (2026-12-08)
 
