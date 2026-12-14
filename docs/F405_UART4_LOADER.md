@@ -1,15 +1,18 @@
 # Rev-D F405 UART4 loader
 
-Issue #149. **Experimental; not flashed or bench-tested.** Host tests and
-builds do not establish that the board is safe to update. Provisioning,
-power-interruption testing and recovery require separately authorized bench
-work. Do not use the loader as a hardware safety interlock.
+Issue #149. **Experimental; first UART installation and app boot observed.**
+The remaining board tests have not been completed. Host tests and builds do
+not establish that the board is safe to update.
+Further programming, power-interruption testing and recovery require
+separately authorized bench work. Do not use the loader as a hardware
+safety interlock.
 
 ## Baseline and safety
 
 The active target is `f405rg` (STM32F405RGT6, 1 MiB internal flash). Its
-installed linker script places the current application at `0x08000000`; the
-layout below has not been installed. Loader operations do not touch the
+standard application links at `0x08000000`. The test board now has the
+experimental loader and a loader-managed relocated application. Loader
+operations do not touch the
 external W25Q128. The application still uses config at `0x002000` and erases
 its bring-up scratch sector at `0x001000` on each application boot.
 
@@ -122,7 +125,7 @@ bench setup and verifying a recoverable full internal-flash backup:
    bytes. An empty journal has no bootable application record.
 3. Use the C3 bridge and `tools/f405_uart4_update.py --loader-already` with
    the relocated `firmware.bin` and explicit `--confirm-update` to stage,
-   install and request boot. These commands have **not** been run on the board.
+   install and request boot. The observed board tests are recorded below.
 4. To recover a damaged application, first try the loader. If it cannot
    recover, use ST-Link to connect under reset if supported, then restore a
    verified backup or re-provision loader and journal deliberately. Erasing
@@ -142,14 +145,144 @@ first provisioning or an invalid image); a valid app otherwise boots after the
 loader's short listening window.
 
 The as-built board has BOOT0 and PB2 pull-downs and an NRST pull-up/S1;
-BOOT0 low selects main flash. BOOT0-high system-memory behavior, actual
-connect-under-reset wiring and recovery of a deliberately damaged image are
-**not verified here**. Holding F405 NRST does not force the regulator's
-latched outputs OFF (#153).
+BOOT0 low selects main flash. BOOT0-high system-memory behavior and actual
+connect-under-reset wiring remain **unverified**. Holding F405 NRST does not
+force the regulator's latched outputs OFF (#153).
+
+## Pre-provisioning baseline
+
+On 2026-12-14, the operator reported independently isolated outputs and
+measured F405 VDD at 3.27 V. The ST-Link identified device ID `0x413`, a
+1 MiB STM32F405/F407-family target, and reported approximately 3.22 V. Read
+protection was level 0 and sectors 0–11 were not write-protected; no option
+bytes were changed. The operator identified the C3 bridge as COM7, which
+enumerated as an Espressif USB serial device; COM4 enumerated as the F405.
+
+Two independent 1 MiB internal-flash reads matched SHA-256
+`19e5883135dade8eb50b2527300a6677184a7120d6c9deedaad889edeb204e4c`.
+The copies are stored outside the repository. Their agreement verifies the
+reads, not restore behavior; external flash was not backed up or modified.
+No loader provisioning, rail switching, output-voltage measurement, or
+board-acceptance test was performed during the pre-provisioning baseline.
+
+## Initial loader provisioning
+
+On 2026-12-14, after separate operator authorization, STM32CubeProgrammer
+erased loader sectors 0–3, programmed the loader binary, and reported
+`Download verified successfully`. The binary SHA-256 was
+`76dffbd8e6a6f780788e668e75274ed5d9905c1aadd02b29b0f66ddeec7d179c`.
+Sector 4 was erased separately and all 65,536 bytes read back as `0xFF`.
+No mass erase, external flash write or option-byte change was requested.
+
+Immediately afterward the core was observed in a HardFault with execution
+originating in the debugger's RAM programming stub. A debugger hardware-reset
+request did not visibly clear that state in this attempt; a subsequent
+software reset started the loader. Through COM7 the C3 answered `C3:PING`
+and the loader returned status showing an empty journal and no active image.
+This is not a complete BOOT0/NRST recovery test or a successful firmware
+transfer. The operator reported BOOT0 low and NRST connected, with one meter
+available; output voltage was not measured during this step.
+
+## First UART4 installation
+
+After separate authorization, the operator reported CH1 isolated and
+reading 0 V before the update. The sender transferred the relocated image
+through COM7, reported installation confirmed and a boot request accepted.
+The installed 72,436-byte active image read back over ST-Link with SHA-256
+`7b25f92936890e5d9fe19963b01a929419e32fb170fbb94a426b777891880407`,
+matching the built binary. `VTOR` read `0x08020000`, the program counter was
+in the active slot, and UART4 returned `ACK:PONG` and
+`ACK:OUTPUT CH1=OFF CH2=OFF` from the application.
+
+The operator reported CH1 stayed at 0 V throughout this run. CH2 was not
+monitored during it. The relocated application retains its normal
+external-flash boot behavior, including erasing the bring-up scratch sector;
+no external configuration change was requested.
+
+For a separately authorized second update, the sender received the
+application's update-entry acknowledgement and then installed a
+distinguishable test binary: the same application with the four-byte `I149`
+marker appended. The 72,440-byte active readback matched the test image's
+SHA-256 `b28cea76138dd37aaa38685cacc1238af46ef6c1b0d627ce7a8278a11437e5a3`.
+`VTOR` again read `0x08020000`, the program counter was in the active slot,
+and the application returned `ACK:PONG` and OFF/OFF register replies. The
+operator reported CH2 stayed at 0 V throughout this run; CH1 was not monitored
+during it. The two measurements were not simultaneous, and register replies
+are not voltage measurements.
+
+## Invalid-image rejection
+
+With separate authorization, the application entered the loader and the
+loader rejected a frame with an invalid CRC, a wrong-target header, an image
+with a non-Thumb reset vector, and an image whose received data did not match
+its declared CRC. The two invalid images were written to staging only. After
+each rejection, loader status still reported the previous active image valid.
+The loader booted that image; its 72,440-byte readback retained SHA-256
+`b28cea76138dd37aaa38685cacc1238af46ef6c1b0d627ce7a8278a11437e5a3`,
+and the application answered `CMD:PING` and reported OFF/OFF registers.
+The operator reported CH1 at 0 V throughout; CH2 was not monitored in this
+run. Power-loss behavior and physical OFF through resets remain separate
+acceptance checks.
+
+## Interrupted staging transfer
+
+With separate authorization, the loader accepted a new image header and the
+first 28 of 72,440 bytes; no install command was sent. The operator removed
+the C3 USB supply, reported F405 VDD reached 0 V, and restored power. The
+previous active application booted and answered `CMD:PING`; `VTOR` read
+`0x08020000`, and its complete active-slot image readback retained SHA-256
+`b28cea76138dd37aaa38685cacc1238af46ef6c1b0d627ce7a8278a11437e5a3`.
+The app reported OFF/OFF registers after boot. Output voltage was not
+monitored during this cut; the operator reported no unexpected behavior.
+This tests interruption before installation, not during active-slot erase or
+copy.
+
+## Interrupted installation
+
+In a separately authorized test, the complete 72,436-byte image was staged and
+an ST-Link hardware breakpoint halted the loader immediately after the first
+active-slot program-word call, with installation incomplete. The operator
+removed C3 USB power, confirmed F405 VDD reached 0 V, and restored power
+after the debugger was released. The loader resumed installation; the
+recovery journal contains matching `Installing` and `Active` records, and
+the recovered active image readback matched the staged binary's SHA-256
+`7b25f92936890e5d9fe19963b01a929419e32fb170fbb94a426b777891880407`.
+The app booted with `VTOR=0x08020000`, answered `CMD:PING` and reported
+OFF/OFF registers. Output voltage was not monitored during the cut.
+
+The breakpoint stopped the CPU between flash operations; this demonstrates
+recovery from an incomplete installation, not a power cut during an
+individual erase or programming pulse.
+
+## ST-Link application restoration
+
+With separate operator authorization, sector 5 was deliberately erased to
+damage the active application. STM32CubeProgrammer reported a sector erase
+error, but an independent read of all 131,072 bytes showed `0xFF`. The
+operator authorized proceeding after the unexpected result. The application
+was restored over ST-Link at `0x08020000`; the programmer erased sector 5,
+programmed the 72,436-byte image and reported successful verification. An
+independent readback matched SHA-256
+`7b25f92936890e5d9fe19963b01a929419e32fb170fbb94a426b777891880407`.
+After a software reset the application returned `ACK:PONG` and reported
+OFF/OFF registers. The operator reported CH1 at 0 V before the erase and
+reported "nothing" during the erase; this is not a recorded numerical reading
+throughout restoration. CH2 was not monitored.
+
+The loader's response to the damaged application was not checked before
+restoring it. This test restored the relocated application only; it did not
+restore the full pre-loader backup or demonstrate connect-under-reset,
+BOOT0-high behavior, or a hardware NRST recovery.
+
+With BOOT0 reported low and outputs isolated, the operator then pressed and
+released S1, reported a reset indication and reported CH1 at 0 V during and
+afterward. The application subsequently answered `CMD:PING` and reported
+OFF/OFF registers. CH2 was not monitored; this does not demonstrate ST-Link
+connect-under-reset or reset recovery with a damaged application.
 
 ## Board acceptance still pending
 
-Separately authorize and record entry, successful transfer/validation/boot,
-invalid and corrupt image rejection, power loss during transfer and during
-installation, output-off observations and voltage measurement, and ST-Link
-recovery including BOOT0/NRST behavior. None is claimed by host tests.
+Separately authorize and record output-off observations and voltage
+measurement through all relevant states, and BOOT0/NRST recovery behavior.
+Do not treat the separately observed CH1 and CH2 voltage readings as
+simultaneous coverage.
