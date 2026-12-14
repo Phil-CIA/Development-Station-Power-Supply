@@ -1,0 +1,22 @@
+{
+  "part": "STM32F405",
+  "title": "RM0090 STM32F405 reference manual",
+  "manufacturer": "STMicroelectronics",
+  "tags": [
+    "flash",
+    "memory",
+    "stm32f405"
+  ],
+  "used_in": [
+    "stm32-bluepill-bringup"
+  ],
+  "documents": [
+    {
+      "file": "RM0090.pdf",
+      "url": "https://www.st.com/resource/en/reference_manual/dm00031020-stm32f4xx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf",
+      "type": "reference-manual",
+      "sha256": "2c60e4e199a2d7a093f6e04e05f2fb9184f2ab55918c0a33c5222a5ce2cfc9df",
+      "added": "2026-12-14"
+    }
+  ]
+}

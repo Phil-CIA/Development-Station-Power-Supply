@@ -1,15 +1,17 @@
-# Rev-D F405 UART4 loader: design in progress
+# Rev-D F405 UART4 loader
 
-Issue #149. **Not implemented or bench-tested.** The only code currently added
-is a host-tested frame parser; it is not connected to the application or a
-loader. Do not flash it or treat this document as an update procedure.
+Issue #149. **Experimental; not flashed or bench-tested.** Host tests and
+builds do not establish that the board is safe to update. Provisioning,
+power-interruption testing and recovery require separately authorized bench
+work. Do not use the loader as a hardware safety interlock.
 
 ## Baseline and safety
 
 The active target is `f405rg` (STM32F405RGT6, 1 MiB internal flash). Its
 installed linker script places the current application at `0x08000000`; the
-layout below has not been installed. The existing external W25Q128 config and
-scratch sectors at `0x002000` and `0x001000` must not be erased or repurposed.
+layout below has not been installed. Loader operations do not touch the
+external W25Q128. The application still uses config at `0x002000` and erases
+its bring-up scratch sector at `0x001000` on each application boot.
 
 The regulator AW9523 retains output states while F405 reset is held (#153).
 Firmware alone cannot guarantee OFF from an arbitrary starting state through
@@ -18,9 +20,10 @@ is not a voltage measurement. Any future bench procedure must independently
 establish a safe, de-energized setup and obtain operator approval; a loader
 must not be claimed to provide a hardware safety interlock.
 
-## Proposed layout and recovery
+## Layout and recovery
 
-Use the existing WP5 proposed map, subject to linker and image-size checks:
+The opt-in builds enforce the WP5 map. ST RM0090 Rev 23, p. 75, Table 5
+confirms the F405 sector boundaries. The normal `f405rg` build is unchanged.
 
 | Internal sectors | Addresses | Use |
 |---|---|---|
@@ -35,58 +38,118 @@ Power loss during installation can still destroy the previous active image:
 the loader must survive and resume the copy from an independently verified
 staged image. Neither slot is an independently executable rollback image.
 
-Before any active-sector erase, durably record a copy-in-progress state and
-the image length/checksum. Use an append-only, integrity-checked journal with
-explicit commit markers and defined recovery from torn writes and a full
-journal. If the journal is missing or ambiguous, do not jump to the app.
-After interruption, revalidate the staging image and restart installation
-from sector boundaries; boot only after verifying the installed image and
-committing its valid record. Invalid updates leave the old application intact
-before installation, or leave a recoverable loader thereafter.
+Before erasing active sectors, the loader commits an `Installing` journal
+record containing the image header. Records are append-only and CRC-checked;
+the commit word is written last. It verifies staging, recopies from the start
+after an interrupted installation, verifies the active image, then commits
+`Active` before booting. If staging becomes corrupt during installation, a
+new transfer first commits `Recovery`; this prevents booting an unverified
+active slot. Missing or corrupt metadata never authorizes a boot.
 
-The image format must bind the target, version, declared length, linked
-address, and checksum, with strict slot bounds, valid stack pointer and Thumb
-reset vector checks. CRC detects accidental corruption only. First installation
-requires an explicitly documented ST-Link provisioning procedure, including
-the loader, relocated app and valid initial metadata; do not overwrite a
-running system without a verified backup and an operator-approved bench step.
+The journal has 1,820 slots and no automatic garbage collection. It requires
+two unused slots for a normal update, or three to replace corrupted staging.
+Torn records consume slots. A full/corrupt journal requires separately gated
+ST-Link recovery; the UART path does not erase the journal.
+
+The logical image header carries format version, target identifier, linked
+address, length and CRC-32. The loader checks slot bounds, initial stack in
+main RAM, a Thumb reset vector inside the image, and the complete CRC. These
+checks do not prove that the image is correct, safe, authentic or runnable.
+The F405 is single-bank: flash operations can stall code execution and UART
+service. The stop-and-wait sender allows long erase/install operations.
 
 ## Transport and access
 
 The C3 currently forwards only LF-terminated text lines, up to 120 characters,
-and does not reset the F405. The proposed frame uses uppercase hexadecimal:
+and does not reset the F405. Frames use uppercase hexadecimal:
 `UPD1:SSSSSSSS:OO:PAYLOAD:CCCCCCCC`, followed by LF. `SSSSSSSS` is a
 32-bit sequence number, `OO` an opcode and `PAYLOAD` up to 32 bytes encoded
 as hex. The final field is CRC-32/ISO-HDLC over the ASCII bytes before its
-preceding colon. Lines are at most 90 characters excluding LF. The parser
-does not define command semantics, retry handling, or authorization.
+preceding colon. Lines are at most 90 characters excluding LF. Responses use
+the request sequence and opcode OR `0x80`; their first payload byte is status
+(`0` means success). An identical retry of the latest request receives the
+cached response; the same sequence with different data is rejected.
+
+| Opcode | Request payload | Behavior |
+|---|---|---|
+| `01` | empty | status: phase, active-valid flag, length, CRC |
+| `02` | five little-endian `uint32`: version, target, link, length, CRC | begin; erase staging only |
+| `03` | little-endian `uint32` offset, then up to 28 image bytes | sequential data; earlier identical data may be retried |
+| `04` | empty | validate, journal and install |
+| `05` | empty | boot verified active image |
+
+Version is `1`, target is `0x405`, and link is `0x08020000`. All data
+chunks except the final one must be word-aligned. `tools/f405_uart4_update.py`
+constructs the header, retries stop-and-wait frames and requires
+`--confirm-update` before opening the port.
 
 Recommend a physically controlled, unauthenticated development-only update
 path initially: anyone able to inject UART4 traffic can replace firmware;
 CRC is not authentication. Do not expose this path to an untrusted network.
 Production authentication, signing, key provisioning and rollback protection
-remain separate requirements, not properties of this parser.
+remain separate requirements. Sequence numbers are not replay protection.
 
-The eventual entry protocol must force and verify both channel OFF commands
-before resetting, refuse entry when OFF cannot be confirmed, and suppress
-subsequent output commands. A standalone loader must also independently
-establish and verify its OFF state before accepting or continuing an update.
-Neither mechanism substitutes for a physical interlock or measured voltage.
-The loader must provide a recovery entry when the app is missing, while
-protecting loader and journal sectors from arbitrary transfer addresses.
+The opt-in relocated application accepts `CMD:UPDATE` on UART4: it commands
+both outputs OFF and verifies their output-register values before acknowledging
+and resetting. The ordinary `f405rg` application remains read-only on UART4.
+The loader independently clears and reads back the AW9523 output latch,
+GPIO mode and direction before updates or handoff. It holds in the loader
+for an invalid app, unsafe expander state or any valid incoming frame;
+otherwise it attempts a verified app boot after a five-second window.
 
-## Remaining work
+## Builds and gated provisioning
 
-1. Define command opcodes, image header, ACK/error and bounded retransmission
-   semantics; implement the sender and test byte-exact C3 transport.
-2. Implement and fault-injection-test the journal, staged transfer and
-   interrupted-copy state machine without physical flash operations.
-3. Add a separate F405 loader build and relocated application linker script,
-   vector relocation and size guards; verify ELF addresses and both builds.
-4. Implement safe application-to-loader entry and loader startup, including
-   explicit error handling, I2C output readback and boot handoff.
-5. Document ST-Link provisioning and recovery, threat limitations and a
-   gated, operator-run board procedure.
-6. Only with separate permission, perform the issue's UART transfer,
-   invalid-image, power-interruption, OFF-state and BOOT0/NRST recovery
-   acceptance checks; record actual observations. All remain pending.
+`f405rg_uart4_loader` builds the 64 KiB loader. `f405rg_loader_app` builds
+the application for the active slot and sets `VECT_TAB_OFFSET=0x20000`; its
+linker limit is 384 KiB. `tools/check_f405_loader_app.py` checks the linked
+region, load span and vectors for both builds. PlatformIO's reported
+`maximum_size` is 512 KiB for the relocated environment because the framework
+subtracts the 128 KiB offset to derive the actual 384 KiB linker region.
+Neither build command programs the board.
+
+First provisioning replaces the beginning of the currently installed
+non-relocated application. After separately authorizing a safe, de-energized
+bench setup and verifying a recoverable full internal-flash backup:
+
+1. Connect ST-Link SWDIO/SWCLK, ground, target-voltage reference and NRST
+   according to the as-built J1/J2 pinout. Confirm supply and reset wiring;
+   never assume a debugger supplies the target safely. Check that target VDD
+   is in the 2.7–3.6 V range used by the loader's flash erase configuration.
+2. With BOOT0 held at its normal low setting, use the debugger to program and
+   verify the loader ELF at `0x08000000`. The existing unrelocated application
+   extends into sector 4, so explicitly erase and verify **only sector 4**
+   before treating it as an empty journal. Do not mass-erase or alter option
+   bytes. An empty journal has no bootable application record.
+3. Use the C3 bridge and `tools/f405_uart4_update.py --loader-already` with
+   the relocated `firmware.bin` and explicit `--confirm-update` to stage,
+   install and request boot. These commands have **not** been run on the board.
+4. To recover a damaged application, first try the loader. If it cannot
+   recover, use ST-Link to connect under reset if supported, then restore a
+   verified backup or re-provision loader and journal deliberately. Erasing
+   journal sector 4 removes authorization to boot any existing active image;
+   it does not erase external configuration.
+
+After separate bench authorization, the sender syntax from
+`stm32-bluepill-bringup` is:
+
+```powershell
+python tools\f405_uart4_update.py --port COMx --image .pio\build\f405rg_loader_app\firmware.bin --loader-already --confirm-update
+```
+
+Omit `--loader-already` when entering from the relocated application. The
+option is intended for a loader already awaiting traffic (for example after
+first provisioning or an invalid image); a valid app otherwise boots after the
+loader's short listening window.
+
+The as-built board has BOOT0 and PB2 pull-downs and an NRST pull-up/S1;
+BOOT0 low selects main flash. BOOT0-high system-memory behavior, actual
+connect-under-reset wiring and recovery of a deliberately damaged image are
+**not verified here**. Holding F405 NRST does not force the regulator's
+latched outputs OFF (#153).
+
+## Board acceptance still pending
+
+Separately authorize and record entry, successful transfer/validation/boot,
+invalid and corrupt image rejection, power loss during transfer and during
+installation, output-off observations and voltage measurement, and ST-Link
+recovery including BOOT0/NRST behavior. None is claimed by host tests.

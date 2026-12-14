@@ -68,11 +68,28 @@ void test_maximum_payload_fits_bridge_limit() {
   TEST_ASSERT_EQUAL_HEX32(0xFFFFFFFFu, frame.sequence);
 }
 
+void test_encode_matches_known_vector_and_rejects_small_buffer() {
+  Frame frame = {};
+  frame.sequence = 1;
+  frame.opcode = 2;
+  frame.payload_size = 4;
+  const uint8_t payload[] = {0, 1, 0xFE, 0xFF};
+  memcpy(frame.payload, payload, sizeof(payload));
+  char line[uart4_update::kMaxLine + 1];
+  TEST_ASSERT_FALSE(uart4_update::encode(frame, line, 34));
+  TEST_ASSERT_TRUE(uart4_update::encode(frame, line, sizeof(line)));
+  TEST_ASSERT_EQUAL_STRING("UPD1:00000001:02:0001FEFF:AF9F1260", line);
+  Frame decoded = {};
+  TEST_ASSERT_TRUE(parseLine(line, decoded) == ParseResult::Ok);
+  TEST_ASSERT_EQUAL_UINT8_ARRAY(payload, decoded.payload, sizeof(payload));
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_known_crc_and_valid_frames);
   RUN_TEST(test_rejects_bad_crc_without_changing_output);
   RUN_TEST(test_rejects_malformed_and_oversized_lines);
   RUN_TEST(test_maximum_payload_fits_bridge_limit);
+  RUN_TEST(test_encode_matches_known_vector_and_rejects_small_buffer);
   return UNITY_END();
 }

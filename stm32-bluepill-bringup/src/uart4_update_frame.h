@@ -47,6 +47,35 @@ inline bool readHex(const char* input, size_t digits, uint32_t& value) {
   return true;
 }
 
+inline void writeHex(char* output, uint32_t value, size_t digits) {
+  static const char hex[] = "0123456789ABCDEF";
+  for (size_t i = 0; i < digits; ++i) {
+    output[digits - i - 1] = hex[value & 15u];
+    value >>= 4;
+  }
+}
+
+// Output is NUL-terminated and excludes LF.
+inline bool encode(const Frame& frame, char* output, size_t capacity) {
+  if (!output || frame.payload_size > kMaxPayload) return false;
+  const size_t length = 26 + frame.payload_size * 2;
+  if (capacity <= length) return false;
+  memcpy(output, "UPD1:", 5);
+  writeHex(output + 5, frame.sequence, 8);
+  output[13] = ':';
+  writeHex(output + 14, frame.opcode, 2);
+  output[16] = ':';
+  for (size_t i = 0; i < frame.payload_size; ++i) {
+    writeHex(output + 17 + 2 * i, frame.payload[i], 2);
+  }
+  const size_t crc_end = 17 + frame.payload_size * 2;
+  const uint32_t crc = crc32(reinterpret_cast<const uint8_t*>(output), crc_end);
+  output[crc_end] = ':';
+  writeHex(output + crc_end + 1, crc, 8);
+  output[length] = '\0';
+  return true;
+}
+
 // The line excludes its LF; no output is committed on a parse failure.
 inline ParseResult parse(const char* line, size_t length, Frame& output) {
   if (length > kMaxLine) return ParseResult::TooLong;

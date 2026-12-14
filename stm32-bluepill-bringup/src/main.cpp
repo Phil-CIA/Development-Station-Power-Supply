@@ -23,6 +23,9 @@ static auto& SerialConsole = Serial;  // Native USB CDC.
 #else
 static auto& SerialConsole = Serial1;
 #endif
+#if defined(F405_UART4_LOADER_APP)
+static_assert(VECT_TAB_OFFSET == 0x20000u, "Relocated application needs active-slot VTOR");
+#endif
 HardwareSerial SerialU3(PIN_UDI_RX, PIN_UDI_TX);
 #if defined(FIRMWARE_BOARD_F405RG)
 HardwareSerial SerialC3(PIN_C3_UART_RX, PIN_C3_UART_TX);
@@ -1787,6 +1790,19 @@ void handleC3LinkLine(const char* raw) {
   rest.trim();
   String cmd = rest;
   cmd.toUpperCase();
+
+#if defined(F405_UART4_LOADER_APP)
+  if (cmd == "UPDATE") {
+    if (!stopAllOutputs()) {
+      sendC3Reply("ERR:", "UPDATE OFF NOT CONFIRMED");
+      return;
+    }
+    sendC3Reply("ACK:", "UPDATE RESET");
+    SerialC3.flush();
+    NVIC_SystemReset();
+    return;
+  }
+#endif
 
   if (cmd == "PING") {
     sendC3Reply("ACK:", "PONG");
