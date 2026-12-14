@@ -46,6 +46,14 @@ jobs:
             env: f405rg
             # Build-only check; isolated test images do not validate this application.
             allow-failure: false
+          - name: stm32-bluepill-bringup (f405rg_loader_app)
+            working-directory: stm32-bluepill-bringup
+            env: f405rg_loader_app
+            allow-failure: false
+          - name: stm32-bluepill-bringup (f405rg_uart4_loader)
+            working-directory: stm32-bluepill-bringup
+            env: f405rg_uart4_loader
+            allow-failure: false
           - name: esp32c3-supermini-bridge (ESP32-C3 esp32c3)
             working-directory: esp32c3-supermini-bridge
             env: esp32c3
@@ -87,6 +95,16 @@ jobs:
           set -o pipefail
           mkdir -p ci-artifacts
           pio run -e ${{ matrix.env }} 2>&1 | tee ci-artifacts/build-${{ matrix.env }}.log
+
+      - name: Verify relocated F405 application layout
+        if: ${{ matrix.env == 'f405rg_loader_app' }}
+        working-directory: stm32-bluepill-bringup
+        run: python tools/check_f405_loader_app.py .pio/build/f405rg_loader_app
+
+      - name: Verify F405 loader layout
+        if: ${{ matrix.env == 'f405rg_uart4_loader' }}
+        working-directory: stm32-bluepill-bringup
+        run: python tools/check_f405_loader_app.py .pio/build/f405rg_uart4_loader --loader
 
       - name: Enforce STM32 image and RAM budgets (${{ matrix.env }})
         if: ${{ matrix.env == 'bluepill_f103c8' || matrix.env == 'bluepill_f103c8_bench' }}
