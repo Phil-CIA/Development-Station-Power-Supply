@@ -145,9 +145,9 @@ first provisioning or an invalid image); a valid app otherwise boots after the
 loader's short listening window.
 
 The as-built board has BOOT0 and PB2 pull-downs and an NRST pull-up/S1;
-BOOT0 low selects main flash. BOOT0-high system-memory behavior and actual
-connect-under-reset wiring remain **unverified**. Holding F405 NRST does not
-force the regulator's latched outputs OFF (#153).
+BOOT0 low selects main flash. BOOT0-high system-memory behavior remains
+**unverified**. Holding F405 NRST does not force the regulator's latched
+outputs OFF (#153).
 
 ## Pre-provisioning baseline
 
@@ -210,6 +210,14 @@ operator reported CH2 stayed at 0 V throughout this run; CH1 was not monitored
 during it. The two measurements were not simultaneous, and register replies
 are not voltage measurements.
 
+In a later separately authorized update, the same 72,440-byte marked image
+was installed again while both isolated outputs were monitored. The operator
+reported both channels at 0 V before entry and no observed change during
+entry, transfer, installation, or boot. The active readback matched SHA-256
+`b28cea76138dd37aaa38685cacc1238af46ef6c1b0d627ce7a8278a11437e5a3`;
+the application returned `ACK:PONG` and reported OFF/OFF registers. This
+observation is limited by the monitors' ability to catch transients.
+
 ## Invalid-image rejection
 
 With separate authorization, the application entered the loader and the
@@ -236,6 +244,17 @@ The app reported OFF/OFF registers after boot. Output voltage was not
 monitored during this cut; the operator reported no unexpected behavior.
 This tests interruption before installation, not during active-slot erase or
 copy.
+
+In a separately authorized repeat, the loader accepted 28 of 72,436 bytes and
+no install command was sent. The operator monitored both isolated outputs,
+removed C3 USB power, and reported both outputs at 0 V during power-down and
+F405 VDD at 0.0001 V while disconnected. After power was restored, the
+operator reported an output reading of 0.0010 V and no observed change.
+The prior 72,440-byte application booted and answered `CMD:PING`; active
+readback retained SHA-256
+`b28cea76138dd37aaa38685cacc1238af46ef6c1b0d627ce7a8278a11437e5a3`.
+These readings are limited by the monitoring instruments' ability to catch
+transients.
 
 ## Interrupted installation
 
@@ -271,8 +290,8 @@ throughout restoration. CH2 was not monitored.
 
 The loader's response to the damaged application was not checked before
 restoring it. This test restored the relocated application only; it did not
-restore the full pre-loader backup or demonstrate connect-under-reset,
-BOOT0-high behavior, or a hardware NRST recovery.
+restore the full pre-loader backup or demonstrate BOOT0-high behavior or
+hardware NRST recovery from a damaged application.
 
 With BOOT0 reported low and outputs isolated, the operator then pressed and
 released S1, reported a reset indication and reported CH1 at 0 V during and
@@ -280,9 +299,19 @@ afterward. The application subsequently answered `CMD:PING` and reported
 OFF/OFF registers. CH2 was not monitored; this does not demonstrate ST-Link
 connect-under-reset or reset recovery with a damaged application.
 
+In a separately authorized test, STM32CubeProgrammer connected to the same
+F405 using `mode=UR` and reported hardware reset, then ran the core. BOOT0
+remained low; the operator reported no accessible, clearly identified BOOT0
+jumper or test point. An initial application ping received no reply; a later
+ping and the output-status query succeeded. With both outputs isolated and
+monitored simultaneously, the operator reported both channels at 0 V before
+the test and no observed change during or afterward. This observation is
+limited to this reset test and the monitors' ability to catch transients.
+Connect-under-reset programming of a damaged application was not tested.
+
 ## Board acceptance still pending
 
 Separately authorize and record output-off observations and voltage
-measurement through all relevant states, and BOOT0/NRST recovery behavior.
-Do not treat the separately observed CH1 and CH2 voltage readings as
-simultaneous coverage.
+measurement through interrupted installation recovery, and BOOT0-high
+behavior if the signal can be safely accessed. The initial installation
+interruption test did not monitor output voltages.
