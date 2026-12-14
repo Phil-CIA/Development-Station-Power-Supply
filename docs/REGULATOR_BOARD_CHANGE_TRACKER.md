@@ -564,7 +564,12 @@ available only in the full-bench profile.
 The current F405 policy for this existing indicator is tracked under #125:
 D15/D9 pulses for 80 ms after a successful once-per-second AW9523 sample,
 solely to indicate recent regulator I2C communication. This does not add
-hardware or report rail/output state, and it has not received board acceptance.
+hardware or report rail/output state. On 2026-12-14, the F405 was flashed and
+ST-Link verified after a full 1 MiB internal-flash backup. Boot/readback showed
+outputs OFF (`p0=0x00`, `c0=0xC0`) and the AW9523 sample succeeded; the operator
+visually observed D15 flash briefly about once per second. No output rails were
+switched. HAT RGB behavior and the SuperMini GPIO8 LED remain untested, so this
+is a limited D15 check, not full #125 board acceptance.
 `INAPROBE` (entered twice), `INANOW`, `INARAILS`, and `INADIAG` each returned
 `cmd: unsupported in compact profile`; these commands are omitted from the
 compact profile by design, so this is not evidence of an INA communication

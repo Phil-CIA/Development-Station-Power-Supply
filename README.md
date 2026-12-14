@@ -46,9 +46,11 @@ this roadmap update does not request or imply new physical tests.
 
 **In progress — existing LED annunciation (#125):** the F405 firmware now
 assigns the two HAT RGB pixels to the confirmed CH1/CH2 command states and
-flashes regulator-board D15 after successful AW9523 communication. This does
-not add hardware or claim measured terminal voltage; board acceptance and the
-unresolved SuperMini LED path remain open.
+flashes regulator-board D15 after successful AW9523 communication. D15 was
+visually observed flashing after an AW9523 sample on 2026-12-14; the HAT RGB
+behavior and unresolved SuperMini LED path remain untested, so full board
+acceptance remains open. This adds no hardware and does not claim measured
+terminal voltage.
 
 **Parked** (label `parked`): fan control (#31–#36), startup self-tests
 (#37–#40), WiFi clock (#82), next hardware revision (#95), spare-ADC rails

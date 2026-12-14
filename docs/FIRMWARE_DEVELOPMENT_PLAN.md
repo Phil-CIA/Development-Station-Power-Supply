@@ -57,7 +57,13 @@ Per-channel output contract as implemented (bench steps in
   The pulse uses timed state transitions, and failed OFF writes are retried.
   F405 `D9ON`/`D9OFF` manual controls are disabled; F103 legacy behavior stays.
 - Passive rail-presence LEDs, Wi-Fi behavior, and the unverified SuperMini
-  GPIO8 LED path are unchanged. No board-level LED test has been run.
+  GPIO8 LED path are unchanged. On 2026-12-14, the F405 image was flashed and
+  verified over ST-Link after a full 1 MiB internal-flash backup. Boot and
+  readback confirmed both channel outputs OFF (`p0=0x00`, `c0=0xC0`); the
+  AW9523 boot setup and live fault sample passed. The operator visually
+  observed regulator-board D15 flash briefly about once per second. No output
+  rails were switched. HAT RGB behavior and the SuperMini GPIO8 LED remain
+  untested, so full #125 board acceptance is still open.
 
 ### Historical priority record (2026-12-08; superseded)
 
