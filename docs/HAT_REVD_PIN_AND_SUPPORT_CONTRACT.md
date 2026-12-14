@@ -32,7 +32,7 @@ value-only parity warnings (see the
 | PA11/PA12 (44/45) | `UD_-`/`UD_+` → D14 USBLC6 → J8 USB-C | USB CDC, sole F405 console | Match; WP2 bench check pending |
 | PA13/PA14 (46/49) | SWDIO/SWCLK → J1, J2 | SWD | Match |
 | NRST (7), BOOT0 (60), PB2 (28) | NRST pull-up/cap/S1; BOOT0 and PB2 10 kΩ pull-downs | — | Match |
-| PH0/PH1 (5/6) | Y1 8 MHz + C5/C6 33 pF | HSE crystal feeds the SYSCLK and USB PLL; HSI on startup timeout | Five initial HSE starts and forced HSI fallback passed; subsequent recovery reported CH1 ON (~5 V), with no F405 native USB/boot log. Recovery gate remains blocked pending investigation (#152) |
+| PH0/PH1 (5/6) | Y1 8 MHz + C5/C6 33 pF | HSE crystal feeds the SYSCLK and USB PLL; HSI on startup timeout | Five initial HSE starts, forced HSI fallback, and a controlled F405-native-USB HSE recovery passed. Earlier recovery reported CH1 ON (~5 V) over SuperMini USB; anomaly was not reproduced and cause is unknown. Final shutdown check is unverified (#152) |
 | PB8/PB9 (61/62) | I2C → U13 AHT20, J10 hub, J18 regulator; 4.7 kΩ pull-ups | I2C1 | Match |
 | PB10/PB11 (29/30) | `DISP_UART_RX`/`DISP_UART_TX` via R79/R77 33 Ω → CrowPanel UDI | USART3 | Match |
 | PB12 (33) | `Status_LED` → D12 WS2812B DIN | `PIN_STATUS_LED` | Match |
