@@ -62,8 +62,9 @@ Per-channel output contract as implemented (bench steps in
   readback confirmed both channel outputs OFF (`p0=0x00`, `c0=0xC0`); the
   AW9523 boot setup and live fault sample passed. The operator visually
   observed regulator-board D15 flash briefly about once per second. No output
-  rails were switched. HAT RGB behavior and the SuperMini GPIO8 LED remain
-  untested, so full #125 board acceptance is still open.
+  rails were switched. Only the SuperMini onboard Wi-Fi LED indications remain
+  untested; #125 acceptance is pending that check. D15 is the regulator
+  AW9523 communication heartbeat, not a Wi-Fi indicator.
 
 ### Historical priority record (2026-12-08; superseded)
 

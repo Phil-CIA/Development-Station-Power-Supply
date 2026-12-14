@@ -568,8 +568,9 @@ hardware or report rail/output state. On 2026-12-14, the F405 was flashed and
 ST-Link verified after a full 1 MiB internal-flash backup. Boot/readback showed
 outputs OFF (`p0=0x00`, `c0=0xC0`) and the AW9523 sample succeeded; the operator
 visually observed D15 flash briefly about once per second. No output rails were
-switched. HAT RGB behavior and the SuperMini GPIO8 LED remain untested, so this
-is a limited D15 check, not full #125 board acceptance.
+switched. D15 is the regulator AW9523 communication heartbeat, not a Wi-Fi
+indicator. Only the SuperMini onboard Wi-Fi LED indications remain untested;
+#125 acceptance is pending that check.
 `INAPROBE` (entered twice), `INANOW`, `INARAILS`, and `INADIAG` each returned
 `cmd: unsupported in compact profile`; these commands are omitted from the
 compact profile by design, so this is not evidence of an INA communication
