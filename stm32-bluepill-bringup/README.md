@@ -18,6 +18,15 @@ On the F405 USB console, `BOOTLOG` replays startup output missed during USB
 enumeration. `BUDGET` reports main-stack high-water and max/avg `loop()` time;
 see the [measurement limits](../docs/FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-flash-and-runtime-budgets-wp5).
 
+The F405 starts the fitted 8 MHz HSE crystal before USB initialization and
+uses it for 168 MHz SYSCLK and 48 MHz USB. If HSE times out, the HSI PLL
+keeps the same nominal frequencies so the application can boot. Native USB
+on HSI is best-effort: enumeration does not qualify USB timing. `CLOCK`
+and `BOOTLOG` report `CLOCK source=HSE` or
+`CLOCK source=HSI reason=HSE_TIMEOUT usb_timing=unqualified`. If native USB
+is unavailable, query `CMD:GET CLOCK` through the SuperMini USB port instead.
+See the [Rev-D clock bench check](../docs/FIRMWARE_DEVELOPMENT_PLAN.md#rev-d-f405-usb-clock-bench-check-152).
+
 ## Rev-D isolated bench diagnostics
 
 The independent projects below are narrow test images, not the main
@@ -109,6 +118,7 @@ and 120-character line limit as UDI; replies go back to the C3:
 
 - `CMD:PING` → `ACK:PONG`
 - `CMD:ECHO <text>` → `ACK:ECHO <text>` (case preserved)
+- `CMD:GET CLOCK` → `ACK:` followed by the same clock status as USB `CLOCK`
 - `CMD:GET OUTPUT|STATE|ILIM CH1|ILIM CH2` → same `ACK:` payloads as UDI
 - `CMD:OUTPUT ...`, `CMD:STOP ALL`, `CMD:ILIM CHx <mA>` → `ERR:READONLY` (nothing on this link changes outputs, limits or config)
 - other → `ERR:UNKNOWN CMD`; no `CMD:` prefix → `ERR:FORMAT need CMD:`; over-long line → `ERR:FORMAT line too long`

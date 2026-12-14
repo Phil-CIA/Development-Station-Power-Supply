@@ -100,11 +100,18 @@ CrowPanel control/dashboard acceptance (#142) are recorded in the firmware
 plan. The WP2 pin/USB boot smoke test passed on the updated F405 image;
 `BUDGET` measured 1,360 B peak main-stack use with ~116 KiB headroom. Its
 ~95 ms loop maximum is the 60 s AHT20 refresh. See the WP2/WP5 board
-smoke-test record and remaining Rev-D gates in the firmware plan. PR #143
-keeps unsupported CV status bits clear. The F405 is the only active controller
-target; the F103 profiles are legacy references. Build and smoke-test results
-do not establish current-limit regulation, protection qualification, or full
-electrical/fabrication readiness.
+smoke-test record and remaining Rev-D gates in the firmware plan. For #152,
+five initial HSE cold starts and the forced HSI fallback passed. An initial
+post-fallback recovery attempt reported CH1 ON and about 5 V at the meter
+through SuperMini USB, without F405 native USB or a recovery `BOOTLOG`. A
+subsequent controlled no-load recovery with F405 native USB reported HSE,
+boot-OFF, `GET OUTPUT` OFF/OFF, and `QSTATE p0=0x00`; the meter stayed below
+0.1 V. The first anomaly was not reproduced and its cause is unknown. Final
+shutdown/0 V verification after this repeat was not captured; see the firmware
+plan. PR #143 keeps unsupported CV status bits clear. The F405 is the only
+active controller target; the F103 profiles are legacy references. Build and
+smoke-test results do not establish current-limit regulation, protection
+qualification, or full electrical/fabrication readiness.
 
 ## Hardware scope in this repo
 
