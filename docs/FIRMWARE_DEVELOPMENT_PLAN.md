@@ -51,8 +51,13 @@ Per-channel output contract as implemented (bench steps in
   is unknown/amber. A silent/stuck fault path beyond that observation model and
   MCU halt cannot be detected by these pixels. The firmware cannot update them
   in reset or bootloader mode.
-- D9/P1.0, passive rail-presence LEDs, Wi-Fi behavior, and the unverified
-  SuperMini GPIO8 LED path are unchanged. No board-level LED test has been run.
+- Regulator-board D15 (AW9523 P1.0, also called D9) gives an 80 ms pulse after
+  each successful once-per-second AW9523 fault sample. It indicates recent
+  regulator I2C communication only; it is not an output or fault indicator.
+  The pulse uses timed state transitions, and failed OFF writes are retried.
+  F405 `D9ON`/`D9OFF` manual controls are disabled; F103 legacy behavior stays.
+- Passive rail-presence LEDs, Wi-Fi behavior, and the unverified SuperMini
+  GPIO8 LED path are unchanged. No board-level LED test has been run.
 
 ### Historical priority record (2026-12-08; superseded)
 

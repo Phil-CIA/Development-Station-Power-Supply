@@ -60,8 +60,11 @@ Brightness is limited to 16/255 and updates occur only when a color changes.
 These colors report command/write-readback state, not measured output voltage;
 the AW9523 fault input is polled each second and becomes unknown after 1500 ms
 without a successful sample. Reset, bootloader, or an MCU halt cannot be
-annunciated by firmware. This software change has not been bench-accepted. The
-D9/P1.0 indicator and SuperMini onboard LED remain unchanged.
+annunciated by firmware. Regulator-board D15 (AW9523 P1.0/D9) flashes for
+80 ms after each successful one-second AW9523 sample; it confirms recent
+regulator I2C communication only. F405 manual `D9ON`/`D9OFF` commands are
+disabled. The SuperMini onboard LED remains unchanged, and neither indicator
+policy has been bench-accepted.
 
 ## Rev-C F103 Blue Pill bring-up (legacy reference)
 

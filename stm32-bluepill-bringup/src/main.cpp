@@ -11,6 +11,7 @@
 #include "control_policy.h"
 #include "fault_diagnostic.h"
 #include "led_policy.h"
+#include "regulator_heartbeat.h"
 #include "telemetry_encode.h"
 
 #if defined(FIRMWARE_BOARD_F405RG)
@@ -237,6 +238,10 @@ static Adafruit_NeoPixel g_output_pixels(OUTPUT_PIXEL_COUNT, PIN_STATUS_LED, NEO
 static bool g_output_pixels_ready = false;
 static bool g_output_pixels_rendered = false;
 static uint32_t g_output_pixel_colors[OUTPUT_PIXEL_COUNT] = {};
+static const uint32_t D9_HEARTBEAT_PULSE_MS = 80;
+static const uint32_t D9_HEARTBEAT_OFF_RETRY_MS = 250;
+static regulator_heartbeat::State g_d9_heartbeat_state;
+static bool g_d9_heartbeat_write_error_logged = false;
 
 static uint32_t outputPixelColor(uint8_t channel) {
   const led_policy::FaultState fault =
@@ -637,7 +642,12 @@ uint32_t crc32(const uint8_t* data, size_t len) {
 }
 
 void printCommandHelp() {
+#if defined(FIRMWARE_BOARD_F405RG)
+  logConsole("cmd core: HELP DIAG CALSHOW CFGSHOW CALSET CFGSAVE CFGLOAD CFGRESET CFGERASE");
+  logConsole("d9: automatic AW9523 communication heartbeat; D9ON/D9OFF disabled");
+#else
   logConsole("cmd core: HELP DIAG D9ON D9OFF CALSHOW CFGSHOW CALSET CFGSAVE CFGLOAD CFGRESET CFGERASE");
+#endif
 #if defined(FIRMWARE_BOARD_F405RG)
   logConsole("cmd usb: BOOTLOG (replay setup() output missed during USB enumeration)");
   logConsole("cmd usb: CLOCK (active PLL source)");
@@ -1040,6 +1050,30 @@ bool aw95xxWriteP10(bool high) {
   return bit_set == high;
 }
 
+#if defined(FIRMWARE_BOARD_F405RG)
+static void updateD9Heartbeat(bool communication_succeeded) {
+  const uint32_t now_ms = millis();
+  const regulator_heartbeat::Action action = regulator_heartbeat::nextAction(
+      g_d9_heartbeat_state, communication_succeeded, now_ms, D9_HEARTBEAT_PULSE_MS,
+      D9_HEARTBEAT_OFF_RETRY_MS);
+  if (action == regulator_heartbeat::Action::None) {
+    return;
+  }
+
+  const bool high = action == regulator_heartbeat::Action::SetHigh;
+  const bool write_ok = aw95xxWriteP10(high);
+  regulator_heartbeat::recordWrite(g_d9_heartbeat_state, action, write_ok, now_ms);
+  if (!write_ok) {
+    if (!g_d9_heartbeat_write_error_logged) {
+      logConsole("d9: heartbeat P1.0 write failed; LED state unknown");
+      g_d9_heartbeat_write_error_logged = true;
+    }
+  } else {
+    g_d9_heartbeat_write_error_logged = false;
+  }
+}
+#endif
+
 struct AwP10HardwareBackend {
   uint8_t saved_cfg = 0;
   uint8_t saved_out = 0;
@@ -1232,12 +1266,17 @@ void formatStateAck(char* buf, size_t len) {
   if (g_fault_sum_valid) {
     fault_state = g_fault_sum_active ? "TRIP" : "OK";
   }
+#if defined(FIRMWARE_BOARD_F405RG)
+  const char* d9_state = "HB";
+#else
+  const char* d9_state = g_d9_on ? "ON" : "OFF";
+#endif
   snprintf(buf,
            len,
            "STATE CH1=%s CH2=%s D9=%s F=%s",
            control_policy::channelStateName(g_channel_state[0]),
            control_policy::channelStateName(g_channel_state[1]),
-           g_d9_on ? "ON" : "OFF",
+           d9_state,
            fault_state);
 }
 
@@ -1473,6 +1512,9 @@ void handleCommand(const String& cmd_in) {
 #endif
 
   if (cmd == "D9ON" || cmd == "D9OFF") {
+#if defined(FIRMWARE_BOARD_F405RG)
+    logConsole("d9: automatic communication heartbeat; manual D9ON/D9OFF disabled");
+#else
     // D9 is a main-board heartbeat/comms indicator only, not an output-state indicator.
     const bool on = (cmd == "D9ON");
     if (setD9PathEnabled(on)) {
@@ -1480,6 +1522,7 @@ void handleCommand(const String& cmd_in) {
     } else {
       logConsole("d9: FAIL indicator write");
     }
+#endif
     return;
   }
 
@@ -2455,7 +2498,15 @@ void aw95xxBootInit() {
   }
 
   // Keep P1.0 low by default as well.
-  (void)aw95xxWriteP10(false);
+  const bool p1_0_low = aw95xxWriteP10(false);
+#if defined(FIRMWARE_BOARD_F405RG)
+  regulator_heartbeat::recordWrite(g_d9_heartbeat_state, regulator_heartbeat::Action::SetLow,
+                                   p1_0_low, millis());
+  g_d9_heartbeat_write_error_logged = !p1_0_low;
+  if (!p1_0_low) {
+    logConsole("aw95xx boot: D9 heartbeat OFF not confirmed");
+  }
+#endif
 
   // Interrupts only on the P0.6/P0.7 fault inputs, none on P1, then read both
   // input ports to clear anything latched since AW power-up/reset.
@@ -3315,15 +3366,17 @@ void loop() {
   serviceAw9523FaultPath();
 
   static uint32_t lastAwIntCheckMs = 0;
+  bool regulator_communication_succeeded = false;
   if (millis() - lastAwIntCheckMs >= FAULT_SAMPLE_REFRESH_MS) {
     lastAwIntCheckMs = millis();
 #if defined(FIRMWARE_BOARD_F405RG)
-    serviceAw9523FaultPath(true);
+    regulator_communication_succeeded = serviceAw9523FaultPath(true);
 #else
     aw95xxCheckInterruptConfig();
 #endif
   }
 #if defined(FIRMWARE_BOARD_F405RG)
+  updateD9Heartbeat(regulator_communication_succeeded);
   updateOutputPixels();
 #endif
 

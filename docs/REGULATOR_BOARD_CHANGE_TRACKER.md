@@ -561,6 +561,10 @@ communication indicator LED; `D9ON`/`D9OFF` and `cfg d9=...` are not CH1
 rail-control or output-state evidence. The firmware README maps `Q2ON` /
 `Q2OFF` to the AW9523 P0.1 Q2/Q8 CH1 +5V HIGH path; these commands are
 available only in the full-bench profile.
+The current F405 policy for this existing indicator is tracked under #125:
+D15/D9 pulses for 80 ms after a successful once-per-second AW9523 sample,
+solely to indicate recent regulator I2C communication. This does not add
+hardware or report rail/output state, and it has not received board acceptance.
 `INAPROBE` (entered twice), `INANOW`, `INARAILS`, and `INADIAG` each returned
 `cmd: unsupported in compact profile`; these commands are omitted from the
 compact profile by design, so this is not evidence of an INA communication
